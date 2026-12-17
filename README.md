@@ -1,60 +1,162 @@
+<div align="center">
+
 # GameLagDoctor
 
-Windows desktop app for hardware information, Windows diagnostics, Microsoft Defender scans, and reversible gaming performance settings. The interface starts in English, includes Egyptian Arabic, and saves the user's language and light/dark appearance choices.
+### A clearer, safer way to understand and tune your Windows gaming setup.
 
-## Features
+[![Windows build](https://github.com/besheer2027-ux/GameLagDoctor/actions/workflows/windows-build.yml/badge.svg)](https://github.com/besheer2027-ux/GameLagDoctor/actions/workflows/windows-build.yml)
+[![Windows 10+](https://img.shields.io/badge/Windows-10%2B-147DCE?logo=windows&logoColor=white)](https://www.microsoft.com/windows)
+[![Architectures](https://img.shields.io/badge/Builds-x64%20%7C%20x86-5865F2)](#get-the-app)
+[![Language](https://img.shields.io/badge/UI-English%20%7C%20Egyptian%20Arabic-159B78)](#languages)
 
-- Live CPU and memory usage.
-- Hardware and Windows details exposed by the system, including CPU, motherboard, BIOS, RAM, graphics adapters, drives, network adapters, and architecture.
-- Diagnostics for drive space, high-resource processes, Plug and Play device status, startup entries, SFC verification, and DISM health checks.
-- Microsoft Defender quick and full scans.
-- Windows High Performance power plan with restoration on normal application exit.
-- Per-process High CPU priority and Windows high-performance GPU preference for the next launch, with prior values restored on normal exit.
-- Explanations for PID, ApplicationFrameHost, and process priority.
-- Self-contained x86 and x64 Windows builds.
+**Know what your PC is doing. Make practical changes. Keep control.**
 
-## Requirements
+[Get the app](#get-the-app) · [Features](#what-it-does) · [Build from source](#build-from-source) · [العربية](#العربية)
 
-- Windows 10 or later.
-- .NET 10 SDK with Windows Desktop targeting support to build from source.
-- Administrator access may be needed for some Windows scans or settings.
+</div>
+
+---
+
+GameLagDoctor is a Windows desktop utility for checking hardware and system health, monitoring live CPU and memory use, and applying reversible Windows gaming settings. It is built with .NET 10 and Windows Forms, with English and Egyptian Arabic interfaces.
+
+> **Straight talk:** GameLagDoctor does not overclock a CPU or GPU, change voltage, bypass thermal limits, or promise extra FPS. Those controls vary by exact hardware, firmware, cooling, and vendor software. The app sticks to Windows settings it can apply and restore.
+
+## What it does
+
+| Area | Included tools |
+| --- | --- |
+| **Live overview** | CPU and memory usage, Windows architecture, and quick links to the main tools. |
+| **Device details** | Hardware and Windows information exposed by the system, including processor, motherboard, BIOS, memory, graphics, storage, and network adapters. |
+| **Diagnostics** | Disk space, high-resource processes, device status, startup entries, and Windows SFC/DISM health checks. The scan reports findings; it does not automatically delete or repair files. |
+| **Gaming performance** | A temporary Windows power-plan and process-priority session, with saved settings restored when stopped, when the selected app exits, or when GameLagDoctor closes. GPU preference is a Windows preference for the app's next launch. |
+| **Security** | Quick and full scans through Microsoft Defender already installed in Windows. |
+| **Comfort** | English/Egyptian Arabic UI, light/dark appearance, readable layout, and a live scan timer. |
+
+## Get the app
+
+1. Open [the latest Windows build workflow](https://github.com/besheer2027-ux/GameLagDoctor/actions/workflows/windows-build.yml).
+2. Select the latest successful run and download the **GameLagDoctor-Windows** artifact.
+3. Extract the ZIP, then run `Install-GameLagDoctor.cmd`. It selects the matching x64 or x86 build and creates a Start Menu shortcut.
+
+The workflow also runs for pull requests and can be started manually from the **Actions** tab. Build artifacts are retained for 14 days. To create a versioned public release, publish a GitHub Release from a reviewed tag.
 
 ## Build from source
 
+**Requirements:** Windows 10 or later and the .NET 10 SDK with Windows Desktop support.
+
 ```powershell
+git clone https://github.com/besheer2027-ux/GameLagDoctor.git
+cd GameLagDoctor
 dotnet restore GameLagDoctor.csproj
 dotnet build GameLagDoctor.csproj -c Release
 ```
 
-To publish a self-contained build for either architecture:
+Publish one architecture directly:
 
 ```powershell
 dotnet publish GameLagDoctor.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/win-x64
-dotnet publish GameLagDoctor.csproj -c Release -r win-x86 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/win-x86
 ```
 
-Or run `./build-release.ps1` to build both architectures and create an installer bundle ZIP under the ignored `artifacts` directory. The installer expects the complete bundle and chooses the matching architecture automatically.
+Use `win-x86` instead of `win-x64` for a 32-bit build. To create both architectures and the install bundle, run:
+
+```powershell
+./build-release.ps1
+```
+
+## Privacy and safety
+
+- The app does not include analytics or upload scan reports.
+- Diagnostics use Windows information and tools on the local PC. Microsoft Defender scans are started through Windows Security.
+- Some Windows checks may take several minutes and may request administrator permission.
+- Performance settings are temporary and are designed to restore their previous values. Keep the app open while a performance session is active.
+- A public source repository has **no reuse license** until its owner adds one. See [Choose a License](https://choosealicense.com/) before redistributing or accepting outside contributions.
 
 ## Contact button
 
-To configure the WhatsApp copy button without committing a phone number, set the `GAME_LAG_DOCTOR_WHATSAPP` environment variable to an international number containing the country code, then restart the app. For the current PowerShell session:
+The WhatsApp number is intentionally kept out of the public source. To configure the sidebar contact button, set a user environment variable to an international number with country code, using digits only:
 
 ```powershell
-$env:GAME_LAG_DOCTOR_WHATSAPP = "COUNTRYCODEANDNUMBER"
+[Environment]::SetEnvironmentVariable("GAME_LAG_DOCTOR_WHATSAPP", "COUNTRYCODEANDNUMBER", "User")
 ```
 
-Avoid committing personal contact details or generated installer ZIPs to a public repository.
+Restart GameLagDoctor after setting it. If it is unset, the app explains how to configure it.
 
-## Hardware limits
+## Languages
 
-Windows does not expose one universal safe way to overclock every CPU or GPU. GameLagDoctor does not change clock voltage or thermal limits. Overclocking depends on the hardware, firmware, cooling, and vendor tools. Temperature readings also depend on vendor sensors. Diagnostic scans report findings; they do not automatically repair Windows.
+- English
+- Egyptian Arabic (العربية المصرية)
+
+Choose the language and light/dark appearance from the top right of the app. Preferences are stored for the current Windows user.
+
+## Contributing
+
+Issues and pull requests are welcome. Please include Windows version, app version, steps to reproduce, and relevant error text. Remove personal information from screenshots and diagnostic reports before posting.
 
 ## License
 
-No license has been selected yet. Add a license before inviting others to reuse, modify, or redistribute this source.
+No license has been selected yet. Until a license is added, the public availability of this repository does not grant permission to reuse, modify, or redistribute the code.
 
-## إعداد المستودع على GitHub
+---
 
-ارفع ملفات المصدر فقط. ملفات البناء والحزم الناتجة مستبعدة في `.gitignore`. يوجد Workflow يبني نسختَي Windows تلقائيًا عند كل `push` أو Pull Request، ويحفظ حزمة التثبيت كـ Action Artifact لمدة 14 يومًا.
+<div dir="rtl">
 
-قبل اختيار مستودع عام، راجع بيانات التواصل التي تضيفها واختر ترخيصًا مناسبًا. رقم واتساب لا يُضمّن في المصدر؛ يتطلب تشغيله ضبط متغير البيئة `GAME_LAG_DOCTOR_WHATSAPP` على الجهاز.
+## العربية
+
+GameLagDoctor برنامج لويندوز بيساعدك تتابع استهلاك المعالج والرام، تعرف مواصفات جهازك، وتعمل فحوصات على ويندوز. كمان بيوفر إعدادات عملية للألعاب تقدر ترجعها بسهولة.
+
+> **بوضوح:** البرنامج مش بيكسر سرعة المعالج أو كرت الشاشة، ومش بيغيّر الفولت أو يتخطى حدود الحرارة، ومش بيضمن زيادة FPS. ده بيعتمد على موديل القطعة والبيوس والتبريد وأدوات الشركة المصنّعة؛ البرنامج بيستخدم إعدادات ويندوز اللي يقدر يطبقها ويرجعها.
+
+### المميزات
+
+- **متابعة مباشرة:** استخدام المعالج والرام ومعمارية ويندوز.
+- **معلومات الجهاز:** المعالج واللوحة الأم والبيوس والرام وكروت الشاشة والأقراص والشبكة، حسب البيانات المتاحة من ويندوز.
+- **فحص المشاكل:** مساحة الأقراص والبرامج الأكثر استهلاكًا وحالة الأجهزة وبرامج بدء التشغيل وفحص ملفات ويندوز بأدوات SFC وDISM. الفحص بيعرض النتائج ومش بيمسح أو يصلّح ملفات تلقائيًا.
+- **أداء الألعاب:** جلسة مؤقتة لخطة الطاقة وأولوية البرنامج، مع استرجاع الإعدادات عند الإيقاف أو إغلاق اللعبة أو البرنامج. اختيار كرت الشاشة من ويندوز بيتطبق عند التشغيل التالي للتطبيق.
+- **الحماية:** تشغيل فحص سريع أو كامل باستخدام Microsoft Defender الموجود في ويندوز.
+- **تجربة استخدام مريحة:** إنجليزي وعربي مصري، مظهر فاتح وداكن، وتصميم واضح ومؤقت مباشر للفحص.
+
+### تنزيل البرنامج
+
+1. افتح [سجل بناء نسخ ويندوز](https://github.com/besheer2027-ux/GameLagDoctor/actions/workflows/windows-build.yml).
+2. اختار أحدث تشغيل ناجح ونزّل **GameLagDoctor-Windows** من Artifacts.
+3. فك الضغط وشغّل `Install-GameLagDoctor.cmd`. المثبّت بيختار نسخة 64 أو 32 بت المناسبة ويضيف اختصارًا لقائمة Start.
+
+حزم البناء بتفضل متاحة لمدة 14 يوم. لعمل إصدار دائم، لازم يتنشر GitHub Release باستخدام tag بعد مراجعة النسخة.
+
+### البناء من المصدر
+
+المطلوب Windows 10 أو أحدث و.NET 10 SDK:
+
+```powershell
+git clone https://github.com/besheer2027-ux/GameLagDoctor.git
+cd GameLagDoctor
+./build-release.ps1
+```
+
+السكربت بيبني نسختي 64 و32 بت وبيجهز حزمة التثبيت.
+
+### الخصوصية والأمان
+
+- البرنامج مش بيجمع تحليلات ومش بيرفع تقارير الفحص.
+- الفحوصات بتستخدم بيانات وأدوات ويندوز على نفس الجهاز. فحص الفيروسات بيتم عن طريق Microsoft Defender.
+- بعض الفحوصات ممكن تاخد كام دقيقة أو تحتاج صلاحية مسؤول.
+- إعدادات الأداء مؤقتة، وسيب البرنامج مفتوح طول الجلسة عشان يقدر يرجع الإعدادات القديمة.
+- المستودع متاح للعامة، لكن لسه مفيش ترخيص لإعادة استخدام الكود أو تعديله أو إعادة توزيعه.
+
+### زر واتساب
+
+رقم واتساب مش موجود في ملفات المشروع العامة. عشان تفعّل زر التواصل، سجّل متغير بيئة للمستخدم برقمك الدولي بالأرقام فقط:
+
+```powershell
+[Environment]::SetEnvironmentVariable("GAME_LAG_DOCTOR_WHATSAPP", "رقمك_الدولي", "User")
+```
+
+اقفل البرنامج وافتحه تاني بعد إضافة المتغير. لو الرقم مش متظبط، البرنامج هيوضحلك تعمل إيه.
+
+</div>
+
+<div align="center">
+
+Made with care by **bisho_cs** · [GitHub repository](https://github.com/besheer2027-ux/GameLagDoctor)
+
+</div>

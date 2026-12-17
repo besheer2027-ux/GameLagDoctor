@@ -16,4 +16,7 @@
     <Product>GameLagDoctor</Product>
     <Description>Windows diagnostics and game performance utility</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="whatsapp-logo.png" LogicalName="GameLagDoctor.whatsapp-logo.png" />
+  </ItemGroup>
 </Project>

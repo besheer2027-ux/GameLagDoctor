@@ -3,6 +3,7 @@ using System.Collections;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace GameLagDoctor;
 
@@ -95,6 +96,76 @@ internal static class SystemInspector
         return sb.ToString();
     }
 
+    public static string GetTuningCompatibilityReport()
+    {
+        var cpu = GetCpuName();
+        var system = QueryWmi("SELECT Manufacturer,Model FROM Win32_ComputerSystem", "Manufacturer", "Model").FirstOrDefault();
+        var bios = QueryWmi("SELECT Manufacturer,SMBIOSBIOSVersion FROM Win32_BIOS", "Manufacturer", "SMBIOSBIOSVersion").FirstOrDefault();
+        var gpus = new List<string>();
+        using (var root = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"))
+        {
+            if (root != null)
+            foreach (var sub in root.GetSubKeyNames().Where(n => n.Length == 4 && n.All(char.IsDigit)).OrderBy(n => n))
+            {
+                using var key = root.OpenSubKey(sub);
+                var name = key?.GetValue("DriverDesc")?.ToString();
+                if (!string.IsNullOrWhiteSpace(name) && !gpus.Contains(name, StringComparer.OrdinalIgnoreCase)) gpus.Add(name.Trim());
+            }
+        }
+
+        var sb = new StringBuilder();
+        var cpuModel = Regex.Match(cpu, @"\bi[3579]-\d{4,5}[A-Z]{0,3}\b", RegexOptions.IgnoreCase).Value;
+        var cpuSuffix = Regex.Match(cpuModel, @"[A-Z]+$", RegexOptions.IgnoreCase).Value;
+        var intelXtuEligible = cpuSuffix is "K" or "KF" or "HK" or "X" or "XE";
+        sb.AppendLine(AppLanguage.T("OVERCLOCK SUPPORT RESULT", "نتيجة دعم كسر السرعة"));
+        sb.AppendLine($"{AppLanguage.T("CPU", "المعالج")}: {(cpu.Contains("Intel", StringComparison.OrdinalIgnoreCase) && !intelXtuEligible ? AppLanguage.T("NOT SUPPORTED (locked Intel model)", "لا يدعم كسر السرعة (موديل Intel مقفول)") : AppLanguage.T("NOT AVAILABLE in this build; hardware support is not enough without a verified control adapter.", "غير متاح في النسخة دي؛ دعم القطعة لوحده مش كفاية من غير أداة تحكم مختبرة."))}");
+        foreach (var gpu in gpus)
+        {
+            var state = gpu.Contains("AMD", StringComparison.OrdinalIgnoreCase) || gpu.Contains("Radeon", StringComparison.OrdinalIgnoreCase)
+                ? AppLanguage.T("SUPPORT NOT VERIFIED", "الدعم غير مؤكد")
+                : AppLanguage.T("NOT AVAILABLE in this build", "غير متاح في النسخة دي");
+            sb.AppendLine($"{gpu}: {state}");
+        }
+        sb.AppendLine(); sb.AppendLine(AppLanguage.T("Detected hardware", "مكونات الجهاز اللي اتكشفت"));
+        sb.AppendLine($"{AppLanguage.T("Detected system", "الجهاز اللي اتكشف")}: {system?.GetValueOrDefault("Manufacturer", "Unknown")} {system?.GetValueOrDefault("Model", "")}".Trim());
+        sb.AppendLine($"{AppLanguage.T("Processor", "المعالج")}: {cpu}");
+        sb.AppendLine($"{AppLanguage.T("Graphics adapters", "كروت الشاشة")}: {(gpus.Count == 0 ? AppLanguage.T("Not detected", "مش متكشفة") : string.Join("; ", gpus))}");
+        sb.AppendLine($"{AppLanguage.T("BIOS", "البيوس")}: {bios?.GetValueOrDefault("Manufacturer", "Unknown")} {bios?.GetValueOrDefault("SMBIOSBIOSVersion", "")}".Trim());
+        sb.AppendLine();
+        sb.AppendLine(AppLanguage.T("Compatibility details", "تفاصيل التوافق"));
+
+        // Intel documents XTU multiplier overclocking only for K/KF/HK/X/XE processor SKUs.
+        if (cpu.Contains("Intel", StringComparison.OrdinalIgnoreCase))
+        {
+            var model = Regex.Match(cpu, @"\bi[3579]-\d{4,5}[A-Z]{0,3}\b", RegexOptions.IgnoreCase).Value;
+            var suffix = Regex.Match(model, @"[A-Z]+$", RegexOptions.IgnoreCase).Value;
+            var xtuEligible = suffix is "K" or "KF" or "HK" or "X" or "XE";
+            sb.AppendLine(xtuEligible
+                ? AppLanguage.T("CPU: POTENTIALLY SUPPORTED by Intel XTU; this app has no verified XTU control adapter yet, so automatic overclock is unavailable.", "المعالج: ممكن يدعم Intel XTU، لكن البرنامج لسه ما فيهوش تحكم موثوق بـXTU؛ فكسر السرعة التلقائي مش متاح.")
+                : AppLanguage.T("CPU: NOT SUPPORTED for Intel XTU overclocking. This model is locked; voltage and multiplier changes are unavailable.", "المعالج: لا يدعم كسر السرعة عن طريق Intel XTU. الموديل مقفول، وتغيير الفولت أو معامل الضرب مش متاح."));
+        }
+        else if (cpu.Contains("AMD", StringComparison.OrdinalIgnoreCase))
+            sb.AppendLine(AppLanguage.T("CPU: SUPPORT NOT VERIFIED. A compatible AMD control interface and motherboard firmware are required; automatic overclock is unavailable in this build.", "المعالج: الدعم غير مؤكد. لازم واجهة AMD متوافقة والبيوس يسمحوا بالتحكم؛ كسر السرعة التلقائي مش متاح في النسخة دي."));
+        else
+            sb.AppendLine(AppLanguage.T("CPU: NOT SUPPORTED by a verified tuning interface in this build.", "المعالج: لا توجد واجهة ضبط موثوقة مدعومة في النسخة دي."));
+
+        foreach (var gpu in gpus)
+        {
+            if (gpu.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase))
+                sb.AppendLine($"{AppLanguage.T("GPU", "الكرت")}: {gpu}\r\n{AppLanguage.T("Status: NOT AVAILABLE in this build. No verified clock change and restore path for this GPU/driver.", "الحالة: غير متاح في النسخة دي. مفيش طريقة موثوقة ومختبرة لتغيير التردد واسترجاعه للكرت والتعريف دول.")}");
+            else if (gpu.Contains("AMD", StringComparison.OrdinalIgnoreCase) || gpu.Contains("Radeon", StringComparison.OrdinalIgnoreCase))
+                sb.AppendLine($"{AppLanguage.T("GPU", "الكرت")}: {gpu}\r\n{AppLanguage.T("Status: SUPPORT NOT VERIFIED. ADLX and this exact driver/model must expose change and reset operations.", "الحالة: الدعم غير مؤكد. لازم ADLX والتعريف والموديل يسمحوا بالتغيير والاسترجاع.")}");
+            else if (gpu.Contains("Intel", StringComparison.OrdinalIgnoreCase))
+                sb.AppendLine($"{AppLanguage.T("GPU", "الكرت")}: {gpu}\r\n{AppLanguage.T("Status: NOT SUPPORTED by a verified clock-control adapter in this build.", "الحالة: مفيش أداة موثوقة لتغيير تردد كرت Intel في النسخة دي.")}");
+            else
+                sb.AppendLine($"{AppLanguage.T("GPU", "الكرت")}: {gpu}\r\n{AppLanguage.T("Status: NOT SUPPORTED by a verified vendor clock-control adapter in this build.", "الحالة: مفيش أداة موثوقة من الشركة لتغيير تردد الكرت ده في النسخة دي.")}");
+        }
+
+        sb.AppendLine();
+        sb.AppendLine(AppLanguage.T("Result: the app makes no clock or voltage changes during this check. Temporary overclock buttons stay disabled unless the exact hardware and driver support read, write, and restore operations.", "النتيجة: الفحص ما بيغيّرش أي تردد أو فولت. زر كسر السرعة المؤقت هيفضل مقفول لحد ما البرنامج يتأكد إن نفس القطعة والتعريف بيدعموا القراءة والتغيير والاسترجاع."));
+        return sb.ToString();
+    }
+
     private static List<Dictionary<string, string>> QueryWmi(string query, params string[] properties)
     {
         var rows = new List<Dictionary<string, string>>(); object? locatorObject = null, serviceObject = null, setObject = null;
@@ -164,9 +235,10 @@ internal static class SystemInspector
         catch (Exception ex) { sb.AppendLine("تعذر أخذ عينة العمليات: " + ex.Message); }
         return sb.ToString();
     }
-    public static string ScanWindows()
+    public static string ScanWindows(IProgress<string>? progress = null)
     {
         var sb = new StringBuilder(); sb.AppendLine("نتائج فحص Windows"); sb.AppendLine(new string('─', 40));
+        progress?.Report(AppLanguage.T("Checking fixed drives", "بيفحص الأقراص الثابتة"));
         try
         {
             foreach (var drive in DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady))
@@ -176,7 +248,9 @@ internal static class SystemInspector
                 else sb.AppendLine($"✓ مساحة {drive.Name}: {pct:0.0}% متاحة.");
             }
         } catch (Exception ex) { sb.AppendLine("تعذر فحص الأقراص: " + ex.Message); }
+        progress?.Report(AppLanguage.T("Sampling running processes", "بياخد عينة من البرامج الشغالة"));
         sb.AppendLine(); sb.AppendLine(ProcessResourceReport());
+        progress?.Report(AppLanguage.T("Checking Windows device status", "بيفحص حالة أجهزة ويندوز"));
         var wmiAvailable = QueryWmi("SELECT Manufacturer FROM Win32_ComputerSystem", "Manufacturer").Count > 0;
         var devices = QueryWmi("SELECT Name,ConfigManagerErrorCode FROM Win32_PnPEntity WHERE ConfigManagerErrorCode <> 0", "Name", "ConfigManagerErrorCode");
         sb.AppendLine(); sb.AppendLine("الأجهزة التي أبلغ Windows عن مشكلة بها:");
@@ -187,11 +261,13 @@ internal static class SystemInspector
             var meaning = code == "22" ? "الجهاز معطّل في Windows؛ قد يكون ذلك مقصودًا" : $"رمز Windows {code}";
             sb.AppendLine($"• {d.GetValueOrDefault("Name", "جهاز غير معروف")} — {meaning}");
         }
+        progress?.Report(AppLanguage.T("Reviewing startup apps", "بيراجع برامج بدء التشغيل"));
         var startup = QueryWmi("SELECT Name,Command,Location FROM Win32_StartupCommand", "Name", "Command", "Location");
         sb.AppendLine(); sb.AppendLine($"برامج بدء التشغيل: {startup.Count}");
         foreach (var item in startup.Take(25)) sb.AppendLine($"• {item.GetValueOrDefault("Name", "غير معروف")} | {item.GetValueOrDefault("Location", "")} | {item.GetValueOrDefault("Command", "")}");
         foreach (var check in new[] { (Name: "SFC /verifyonly", File: "sfc.exe", Args: "/verifyonly", Timeout: 900000), (Name: "DISM /ScanHealth", File: "dism.exe", Args: "/Online /Cleanup-Image /ScanHealth", Timeout: 1200000) })
         {
+            progress?.Report(check.File == "sfc.exe" ? AppLanguage.T("Verifying Windows system files (this can take several minutes)", "بيتحقق من ملفات ويندوز (الخطوة دي ممكن تاخد كام دقيقة)") : AppLanguage.T("Scanning the Windows image (this can take several minutes)", "بيفحص صورة ويندوز (الخطوة دي ممكن تاخد كام دقيقة)"));
             try { var r = RunCapture(check.File, check.Args, check.Timeout); sb.AppendLine(); sb.AppendLine($"{check.Name} (exit {r.ExitCode}):"); var text = r.Output.Trim(); sb.AppendLine(text.Length > 5000 ? text[..5000] + "\r\n[...output shortened...]" : text); }
             catch (Exception ex) { sb.AppendLine(); sb.AppendLine(check.Name + ": " + ex.Message); }
         }        sb.AppendLine("فحص البرمجيات الخبيثة يتم عبر Microsoft Defender من صفحة الحماية.");
