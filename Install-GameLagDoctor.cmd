@@ -24,3 +24,4 @@ echo Installed the %ARCH% build to %DEST%
 echo.
 echo Start GameLagDoctor from the Start Menu.
 pause
+

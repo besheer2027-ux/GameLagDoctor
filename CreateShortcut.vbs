@@ -4,3 +4,4 @@ shortcut.TargetPath = WScript.Arguments(0)
 shortcut.WorkingDirectory = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.Arguments(0))
 shortcut.Description = "GameLagDoctor"
 shortcut.Save
+
