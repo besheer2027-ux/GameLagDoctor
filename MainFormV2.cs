@@ -31,6 +31,7 @@ public sealed class MainForm : Form
         // Recover any temporary changes left behind by a crash or forced shutdown.
         performance.RestorePending();
         RenderShell();
+        Shown += (_, _) => ResizeCurrentPage();
         liveTimer.Tick += (_, _) => { RefreshLiveStats(); if (performance.CheckTargetExited()) SetStatus(L("Game closed. CPU priority and power plan were restored.", "اللعبة قفلت؛ رجّعت أولوية المعالج وخطة الطاقة.")); }; liveTimer.Start();
         motionTimer.Tick += (_, _) => AnimatePage();
         scanClock.Tick += (_, _) => UpdateScanClock();
@@ -124,27 +125,27 @@ public sealed class MainForm : Form
             _ => L("Live system status and useful actions", "متابعة مباشرة للجهاز وأدوات مفيدة") };
         var body = PageFlow();
         switch (page) { case "device": BuildDevice(body); break; case "diagnostics": BuildDiagnostics(body); break; case "boost": BuildBoost(body); break; case "security": BuildSecurity(body); break; default: BuildHome(body); break; }
-        body.Location = new Point(0, animate ? 16 : 0); pageHost.Controls.Add(body); pageHost.ResumeLayout(true);
+        body.Location = new Point(0, animate ? 16 : 0); pageHost.Controls.Add(body); pageHost.ResumeLayout(true); ResizeCurrentPage();
         motionFrame = 0; motionTimer.Stop(); if (animate) motionTimer.Start();
     }
 
-    private FlowLayoutPanel PageFlow() => new() { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Background, Margin = new Padding(0), Padding = new Padding(0), Width = Math.Max(520, (pageHost?.ClientSize.Width ?? 920) - 24), RightToLeft = AppLanguage.IsEnglish ? RightToLeft.No : RightToLeft.Yes };
+    private FlowLayoutPanel PageFlow() => new() { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowOnly, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Background, Margin = new Padding(0), Padding = new Padding(0), Width = Math.Max(520, (pageHost?.ClientSize.Width ?? 920) - 24), RightToLeft = RightToLeft.No };
     private void AnimatePage() { if (pageHost is null || pageHost.Controls.Count == 0) { motionTimer.Stop(); return; } motionFrame++; var t = Math.Min(1d, motionFrame / 12d); var eased = 1d - Math.Pow(1d - t, 3); var p = pageHost.Controls[0]; p.Location = new Point(0, (int)Math.Round(18 * (1d - eased))); if (motionFrame >= 12) motionTimer.Stop(); }
 
     private void ResizeCurrentPage()
     {
         if (pageHost is null || pageHost.Controls.Count != 1 || pageHost.Controls[0] is not FlowLayoutPanel flow) return;
-        var width = Math.Max(520, pageHost.ClientSize.Width - 24); flow.Width = width;
+        var width = Math.Max(520, pageHost.ClientSize.Width - 24); flow.MinimumSize = new Size(width, 0); flow.Width = width;
         foreach (Control c in flow.Controls)
         {
-            if (c is TableLayoutPanel) c.Width = width - 10;
+            if (c is TableLayoutPanel) { c.MinimumSize = new Size(width - 10, 0); c.Width = width - 10; }
             else if (c is TextBox) c.Width = width - 10;
         }
     }
 
     private void BuildHome(FlowLayoutPanel body)
     {
-        var cards = new TableLayoutPanel { AutoSize = true, Width = Math.Max(690, (pageHost?.ClientSize.Width ?? 920) - 38), ColumnCount = 3, RowCount = 1, BackColor = Background, Margin = new Padding(0, 0, 0, 18), Padding = new Padding(0) };
+        var cards = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowOnly, Width = Math.Max(690, (pageHost?.ClientSize.Width ?? 920) - 38), ColumnCount = 3, RowCount = 1, BackColor = Background, Margin = new Padding(0, 0, 0, 18), Padding = new Padding(0) };
         for (int i = 0; i < 3; i++) cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.333f));
         cpuNumber = new Label { Text = "—", Font = new Font("Segoe UI", 27, FontStyle.Bold), ForeColor = MainText, AutoSize = true };
         ramNumber = new Label { Text = "—", Font = new Font("Segoe UI", 27, FontStyle.Bold), ForeColor = MainText, AutoSize = true };
