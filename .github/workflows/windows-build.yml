@@ -1,0 +1,33 @@
+name: Windows build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up .NET 10 SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build both Windows architectures
+        shell: pwsh
+        run: ./build-release.ps1
+
+      - name: Upload installer bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: GameLagDoctor-Windows
+          path: artifacts/**/*.zip
+          if-no-files-found: error
+          retention-days: 14

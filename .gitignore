@@ -1,0 +1,21 @@
+# .NET build output
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.pdb
+
+# Local publish output and generated release bundles
+artifacts/
+release/
+release-*/
+release-pro/
+GameLagDoctor-Installer-*/
+*.zip
+
+# Local configuration and machine-specific files
+contact.local.json
+*.local.json
+Thumbs.db
+Desktop.ini
