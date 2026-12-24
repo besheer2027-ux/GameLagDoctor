@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.ComponentModel;
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
@@ -233,9 +235,18 @@ public sealed class MainForm : Form
         var proc = Card(L("Temporary game performance session", "جلسة أداء مؤقتة للعبة"));
         AddParagraph(proc, L("Select a running game or app. Start applies Windows High Performance and raises that process to High CPU scheduling priority right away. Stop restores the prior settings; the session also restores them when the selected app exits or GameLagDoctor closes.", "اختار لعبة أو برنامج شغال. تشغيل الجلسة بيحوّل ويندوز لأعلى أداء ويدي للعملية أولوية معالج High فورًا. الإيقاف بيرجّع الإعدادات القديمة، وكمان بترجع لما اللعبة تقفل أو تقفل GameLagDoctor."));
         AddParagraph(proc, L("This does not change CPU/GPU clock or voltage and cannot promise extra FPS. It removes Windows power-plan and scheduling limits where they apply. Keep the app open during the session.", "الجلسة دي مش بتغيّر تردد أو فولت المعالج وكرت الشاشة ومش ضمان لزيادة FPS. هي بتشيل قيود خطة الطاقة وجدولة ويندوز لما تكون مؤثرة. سيب التطبيق مفتوح طول الجلسة."));
-        var row = ButtonRow(); var list = new ComboBox { Width = 390, Height = 40, DropDownStyle = ComboBoxStyle.DropDownList, Font = new Font("Segoe UI", 10), IntegralHeight = false, MaxDropDownItems = 18, BackColor = Dark ? Color.FromArgb(14, 22, 36) : Color.White, ForeColor = MainText, Margin = new Padding(4, 10, 10, 4) };
-        row.Controls.Add(list); row.Controls.Add(SecondaryAction(L("Refresh apps", "حدّث البرامج"), () => RefreshProcessList(list))); row.Controls.Add(Action(L("Start performance session", "ابدأ جلسة الأداء"), () => StartGameSession(list))); row.Controls.Add(SecondaryAction(L("Stop and restore", "أوقف ورجّع الإعدادات"), StopGameSession));
-        AddContent(proc, row); body.Controls.Add(proc); RefreshProcessList(list);
+        AddParagraph(proc, L("Only visible user applications are listed below. Select the game or app to boost, and check any other apps you want to close gracefully before starting the session. Windows services and protected system processes are never offered for closing.", "القائمة دي بتعرض برامج المستخدم المفتوحة والظاهرة فقط. اختار اللعبة أو البرنامج اللي عايز ترفع أداءه، واعمل علامة على البرامج الأخرى اللي عايز تقفلها بشكل آمن قبل بدء الجلسة. خدمات ويندوز والعمليات المحمية مش هتظهر للإغلاق."));
+        var list = new ListView { Width = Math.Max(480, (pageHost?.ClientSize.Width ?? 900) - 90), Height = 230, View = View.Details, CheckBoxes = true, FullRowSelect = true, GridLines = true, HideSelection = false, MultiSelect = false, Font = new Font("Segoe UI", 10), BackColor = Dark ? Color.FromArgb(14, 22, 36) : Color.White, ForeColor = MainText, Margin = new Padding(4, 8, 10, 4) };
+        list.Columns.Add(L("Running application", "البرنامج الشغال"), 270);
+        list.Columns.Add(L("Memory", "الذاكرة"), 110);
+        list.Columns.Add(L("Process ID", "رقم العملية"), 100);
+        list.Columns.Add(L("Path", "المسار"), 420);
+        var row = ButtonRow();
+        row.Controls.Add(SecondaryAction(L("Refresh apps", "حدّث البرامج"), () => RefreshProcessList(list)));
+        row.Controls.Add(SecondaryAction(L("Close checked apps", "اقفل البرامج المحددة"), () => CloseCheckedApps(list)));
+        row.Controls.Add(Action(L("Start performance session", "ابدأ جلسة الأداء"), () => StartGameSession(list)));
+        row.Controls.Add(SecondaryAction(L("Stop and restore", "أوقف ورجّع الإعدادات"), StopGameSession));
+        AddContent(proc, list); AddContent(proc, row); body.Controls.Add(proc); RefreshProcessList(list);
 
     }
 
@@ -295,29 +306,61 @@ public sealed class MainForm : Form
     }
     private void SetStatus(string message) { if (statusLabel != null) statusLabel.Text = message; }
 
-    private void StartGameSession(ComboBox list)
+    private void StartGameSession(ListView list)
     {
-        if (list.SelectedItem is not ProcessEntry target) { Error(L("Select a visible running app first.", "اختار لعبة أو برنامج ظاهر وشغال الأول.")); return; }
+        if (list.SelectedItems.Count != 1 || list.SelectedItems[0].Tag is not ProcessEntry target) { Error(L("Select exactly one visible running app as the game or target first.", "اختار برنامج واحد ظاهر وشغال باعتباره اللعبة أو الهدف الأول.")); return; }
         if (MessageBox.Show(string.Format(L("Start a temporary performance session for {0}? Windows power use and heat may increase. The old settings will be restored when you stop or close the app.", "تبدأ جلسة أداء مؤقتة لـ {0}؟ استهلاك الكهرباء والحرارة ممكن يزيدوا. هرجّع الإعدادات القديمة لما توقف الجلسة أو تقفل البرنامج."), target.Name), "GameLagDoctor", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         try
         {
+            var checkedEntries = list.CheckedItems.Cast<ListViewItem>().Select(item => item.Tag as ProcessEntry).Where(item => item is not null && item.Id != target.Id).Cast<ProcessEntry>().ToList();
+            if (checkedEntries.Count > 0) CloseProcesses(checkedEntries);
             performance.EnableBestPerformance();
-            var results = performance.Apply(target, preferGpu: false);
-            var applied = results.Any(x => x.En.StartsWith("High CPU priority set", StringComparison.Ordinal));
-            if (!applied) { performance.Restore(); throw new InvalidOperationException(string.Join(Environment.NewLine, results.Select(x => AppLanguage.IsEnglish ? x.En : x.Ar))); }
+            var results = performance.Apply(target, preferGpu: true);
             SetStatus(string.Format(L("Performance session active: {0}", "جلسة الأداء شغالة: {0}"), target.Name));
             MessageBox.Show(string.Join(Environment.NewLine, results.Select(x => AppLanguage.IsEnglish ? x.En : x.Ar)), "GameLagDoctor", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception ex) { Error(ex.Message); }
     }
     private void StopGameSession() { try { performance.Restore(); SetStatus(L("Previous performance settings restored", "رجّعت إعدادات الأداء القديمة")); } catch (Exception ex) { Error(ex.Message); } }
-    private void RefreshProcessList(ComboBox list)
+    private void RefreshProcessList(ListView list)
     {
-        var selected = list.SelectedItem as ProcessEntry; list.BeginUpdate(); list.Items.Clear();
-        foreach (var p in Process.GetProcesses().OrderBy(p => p.ProcessName, StringComparer.CurrentCultureIgnoreCase))
-        { try { if (p.Id == Environment.ProcessId || p.MainWindowHandle == IntPtr.Zero || p.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase)) continue; string? path = null; try { path = p.MainModule?.FileName; } catch { } if (!string.IsNullOrWhiteSpace(path)) list.Items.Add(new ProcessEntry(p.Id, p.ProcessName, path)); } catch { } finally { p.Dispose(); } }
-        list.DisplayMember = nameof(ProcessEntry.Label); if (selected != null) for (var i = 0; i < list.Items.Count; i++) if (((ProcessEntry)list.Items[i]!).Id == selected.Id) { list.SelectedIndex = i; break; }
-        if (list.SelectedIndex < 0 && list.Items.Count > 0) list.SelectedIndex = 0; list.EndUpdate();
+        list.BeginUpdate(); list.Items.Clear();
+        foreach (var info in SystemInspector.GetRunningUserProcesses())
+        {
+            var entry = new ProcessEntry(info.Id, info.Name, info.Path, info.MemoryMb);
+            var item = new ListViewItem(entry.Label) { Tag = entry, ToolTipText = info.Path };
+            item.SubItems.Add($"{info.MemoryMb:0} MB"); item.SubItems.Add(info.Id.ToString()); item.SubItems.Add(info.Path ?? L("Path unavailable", "المسار غير متاح"));
+            list.Items.Add(item);
+        }
+        if (list.Items.Count > 0) list.Items[0].Selected = true; list.EndUpdate();
+    }
+    private void CloseCheckedApps(ListView list)
+    {
+        var entries = list.CheckedItems.Cast<ListViewItem>().Select(item => item.Tag as ProcessEntry).Where(item => item is not null).Cast<ProcessEntry>().ToList();
+        if (entries.Count == 0) { Error(L("Check at least one application to close.", "اعمل علامة على برنامج واحد على الأقل عشان يتقفل.")); return; }
+        CloseProcesses(entries);
+        RefreshProcessList(list);
+    }
+    private bool CloseProcesses(IReadOnlyCollection<ProcessEntry> entries)
+    {
+        var failures = new List<string>();
+        foreach (var entry in entries)
+        {
+            try
+            {
+                using var process = Process.GetProcessById(entry.Id);
+                if (process.HasExited || process.MainWindowHandle == IntPtr.Zero) continue;
+                process.CloseMainWindow();
+                if (!process.WaitForExit(1200) && !process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                    if (!process.WaitForExit(2500) && !process.HasExited) failures.Add(entry.Name);
+                }
+            }
+            catch (Exception ex) { failures.Add($"{entry.Name}: {ex.Message}"); }
+        }
+        if (failures.Count > 0) MessageBox.Show(L("Some applications could not be closed:\r\n", "بعض البرامج ما اتقفلتش:\r\n") + string.Join("\r\n", failures), "GameLagDoctor", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        return failures.Count == 0;
     }
     private void StartDefenderScan(bool full)
     {
@@ -364,7 +407,7 @@ public sealed class MainForm : Form
     }
 }
 
-internal sealed record ProcessEntry(int Id, string Name, string? Path) { public string Label => $"{Name}  (PID {Id})"; }
+internal sealed record ProcessEntry(int Id, string Name, string? Path, double MemoryMb) { public string Label => $"{Name}  (PID {Id})"; }
 
 internal static class AppTheme
 {
@@ -433,7 +476,7 @@ internal sealed class WindowsPerformanceService
     public void EnableBestPerformance()
     {
         if (snapshot.PowerScheme == null) { snapshot.PowerScheme = CurrentScheme(); SaveSnapshot(); }
-        RunPower("/SETACTIVE SCHEME_MIN");
+        RunPower($"/SETACTIVE {BestPerformanceScheme()}");
     }
     public void RestorePowerPlan()
     {
@@ -458,12 +501,17 @@ internal sealed class WindowsPerformanceService
             using var p = Process.GetProcessById(entry.Id);
             if (!snapshot.Processes.ContainsKey(entry.Id)) { snapshot.Processes[entry.Id] = new ProcessSnapshot { StartedUtcTicks = p.StartTime.ToUniversalTime().Ticks, Priority = p.PriorityClass }; SaveSnapshot(); }
             snapshot.TargetProcessId = entry.Id; snapshot.TargetStartedUtcTicks = p.StartTime.ToUniversalTime().Ticks; SaveSnapshot();
-            p.PriorityClass = ProcessPriorityClass.High; result.Add(("High CPU priority set for the running app.", "اتحددت أولوية أعلى للمعالج للبرنامج الشغال."));
+            try { SetPriorityWithDebugPrivilege(p, ProcessPriorityClass.High); result.Add(("High CPU priority set for the running app.", "اتحددت أولوية أعلى للمعالج للبرنامج الشغال.")); }
+            catch
+            {
+                try { SetPriorityWithDebugPrivilege(p, ProcessPriorityClass.AboveNormal); result.Add(("Above-normal CPU priority set; Windows denied High priority.", "اتحددت أولوية أعلى من العادية؛ ويندوز رفض أولوية High.")); }
+                catch (Exception priorityError) { result.Add(($"Power plan was applied, but CPU priority could not be changed: {priorityError.Message}", $"خطة الطاقة اتفعلت، لكن ويندوز رفض تغيير أولوية المعالج: {priorityError.Message}")); }
+            }
         }
         catch (Exception ex) { result.Add(($"Could not change CPU priority: {ex.Message}", $"مش قادر أغيّر أولوية المعالج: {ex.Message}")); }
         if (preferGpu) try
         {
-            if (string.IsNullOrWhiteSpace(entry.Path)) throw new InvalidOperationException("The app path is unavailable.");
+            if (string.IsNullOrWhiteSpace(entry.Path)) { result.Add(("GPU preference skipped because the app path is unavailable.", "تم تخطي تفضيل كرت الشاشة لأن مسار البرنامج غير متاح.")); return result; }
             using var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\DirectX\UserGpuPreferences"); if (key == null) throw new InvalidOperationException("GPU preferences are unavailable.");
             if (!snapshot.Gpu.ContainsKey(entry.Path)) { snapshot.Gpu[entry.Path] = new RegistrySnapshot { HadValue = key.GetValueNames().Contains(entry.Path, StringComparer.OrdinalIgnoreCase), Value = key.GetValue(entry.Path)?.ToString() }; SaveSnapshot(); }
             key.SetValue(entry.Path, "GpuPreference=2;", RegistryValueKind.String);
@@ -496,6 +544,56 @@ internal sealed class WindowsPerformanceService
         var m = Regex.Match(r.Output, @"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}");
         if (r.ExitCode != 0 || !m.Success) throw new InvalidOperationException("Could not read the current power plan."); return m.Value;
     }
+    private static string BestPerformanceScheme()
+    {
+        var r = SystemInspector.RunCapture("powercfg.exe", "/LIST", 5000);
+        if (r.ExitCode != 0) throw new InvalidOperationException("Could not list Windows power plans.");
+        var preferred = r.Output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+            .Where(line => line.Contains("Ultimate Performance", StringComparison.OrdinalIgnoreCase) || line.Contains("High performance", StringComparison.OrdinalIgnoreCase) || line.Contains("أداء فائق", StringComparison.OrdinalIgnoreCase) || line.Contains("أداء عالي", StringComparison.OrdinalIgnoreCase))
+            .Select(line => Regex.Match(line, @"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}").Value)
+            .FirstOrDefault(guid => !string.IsNullOrWhiteSpace(guid));
+        return string.IsNullOrWhiteSpace(preferred) ? CurrentScheme() : preferred;
+    }
+    private static void SetPriorityWithDebugPrivilege(Process process, ProcessPriorityClass priority)
+    {
+        try { process.PriorityClass = priority; return; }
+        catch { EnableDebugPrivilege(); }
+        var handle = OpenProcess(ProcessSetInformation | ProcessQueryLimitedInformation, false, process.Id);
+        if (handle == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
+        try
+        {
+            if (!SetPriorityClass(handle, (uint)priority)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+        finally { CloseHandle(handle); }
+    }
+    private static void EnableDebugPrivilege()
+    {
+        if (!OpenProcessToken(GetCurrentProcess(), TokenAdjustPrivileges | TokenQuery, out var token)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        try
+        {
+            EnablePrivilege(token, "SeDebugPrivilege");
+            EnablePrivilege(token, "SeIncreaseBasePriorityPrivilege");
+        }
+        finally { CloseHandle(token); }
+    }
+    private static void EnablePrivilege(IntPtr token, string name)
+    {
+        if (!LookupPrivilegeValue(null, name, out var luid)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        var privileges = new TokenPrivileges { Count = 1, Luid = luid, Attributes = SePrivilegeEnabled };
+        if (!AdjustTokenPrivileges(token, false, ref privileges, 0, IntPtr.Zero, IntPtr.Zero)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        var error = Marshal.GetLastWin32Error();
+        if (error != 0) throw new Win32Exception(error);
+    }
+    private const uint ProcessSetInformation = 0x0200, ProcessQueryLimitedInformation = 0x1000, TokenAdjustPrivileges = 0x0020, TokenQuery = 0x0008, SePrivilegeEnabled = 0x00000002;
+    [StructLayout(LayoutKind.Sequential)] private struct Luid { public uint LowPart; public int HighPart; }
+    [StructLayout(LayoutKind.Sequential)] private struct TokenPrivileges { public uint Count; public Luid Luid; public uint Attributes; }
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, bool inheritHandle, int processId);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetPriorityClass(IntPtr process, uint priorityClass);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool CloseHandle(IntPtr handle);
+    [DllImport("advapi32.dll", SetLastError = true)] private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool LookupPrivilegeValue(string? systemName, string name, out Luid luid);
+    [DllImport("advapi32.dll", SetLastError = true)] private static extern bool AdjustTokenPrivileges(IntPtr token, bool disableAll, ref TokenPrivileges newState, int bufferLength, IntPtr previousState, IntPtr returnLength);
     private static void RunPower(string args) { var r = SystemInspector.RunCapture("powercfg.exe", args, 8000); if (r.ExitCode != 0) throw new InvalidOperationException(r.Output.Trim()); }
 }
 
