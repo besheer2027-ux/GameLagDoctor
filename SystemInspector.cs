@@ -210,15 +210,32 @@ internal static class SystemInspector
         return "غير متاح";
     }
 
+    public static List<RunningProcessInfo> GetRunningUserProcesses()
+    {
+        var result = new List<RunningProcessInfo>();
+        foreach (var p in Process.GetProcesses())
+        {
+            try
+            {
+                if (p.Id == Environment.ProcessId || p.MainWindowHandle == IntPtr.Zero || p.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase)) continue;
+                string? path = null; try { path = p.MainModule?.FileName; } catch { }
+                result.Add(new RunningProcessInfo(p.Id, p.ProcessName, path, p.WorkingSet64 / 1048576.0));
+            }
+            catch { }
+            finally { p.Dispose(); }
+        }
+        return result.OrderByDescending(x => x.MemoryMb).ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
     private static string ProcessResourceReport()
     {
-        var sb = new StringBuilder(); sb.AppendLine("العمليات الأعلى استهلاكًا خلال عينة قصيرة");
+        var sb = new StringBuilder(); sb.AppendLine("البرامج الظاهرة الشغالة حاليًا (مرتبة حسب استهلاك المعالج)");
         var samples = new List<(Process Process, string Name, TimeSpan Cpu, long Memory)>();
         try
         {
             foreach (var p in Process.GetProcesses())
             {
-                try { p.Refresh(); samples.Add((p, p.ProcessName, p.TotalProcessorTime, p.WorkingSet64)); }
+                try { if (p.Id == Environment.ProcessId || p.MainWindowHandle == IntPtr.Zero || p.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase)) { p.Dispose(); continue; } p.Refresh(); samples.Add((p, p.ProcessName, p.TotalProcessorTime, p.WorkingSet64)); }
                 catch { p.Dispose(); }
             }
             var watch = Stopwatch.StartNew(); Thread.Sleep(600); watch.Stop(); var elapsed = Math.Max(0.1, watch.Elapsed.TotalSeconds);
@@ -229,8 +246,8 @@ internal static class SystemInspector
                 catch { }
                 finally { item.Process.Dispose(); }
             }
-            foreach (var row in rows.OrderByDescending(x => x.Cpu).Take(8)) sb.AppendLine($"• {row.Name}: CPU {row.Cpu:0.0}% | RAM {row.Memory:0} MB");
-            if (rows.Count == 0) sb.AppendLine("تعذر قراءة استهلاك العمليات.");
+            foreach (var row in rows.OrderByDescending(x => x.Cpu).ThenByDescending(x => x.Memory).Take(30)) sb.AppendLine($"• {row.Name}: CPU {row.Cpu:0.0}% | RAM {row.Memory:0} MB");
+            if (rows.Count == 0) sb.AppendLine("لا توجد برامج مستخدم ظاهرة يمكن قراءتها الآن.");
         }
         catch (Exception ex) { sb.AppendLine("تعذر أخذ عينة العمليات: " + ex.Message); }
         return sb.ToString();
@@ -297,3 +314,5 @@ internal static class SystemInspector
     [DllImport("kernel32.dll")] private static extern uint GetOEMCP();
 
 }
+
+internal sealed record RunningProcessInfo(int Id, string Name, string? Path, double MemoryMb);
