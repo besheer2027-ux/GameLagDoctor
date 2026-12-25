@@ -10,16 +10,31 @@ namespace GameLagDoctor;
 public sealed class MainForm : Form
 {
     private static readonly Lazy<Image?> WhatsAppLogo = new(LoadWhatsAppLogo);
-    private readonly Color bg = Color.FromArgb(10, 15, 27), sideBg = Color.FromArgb(14, 22, 38), cardBg = Color.FromArgb(21, 31, 49);
-    private readonly Color accent = Color.FromArgb(74, 155, 255), text = Color.FromArgb(241, 246, 255), muted = Color.FromArgb(158, 174, 198);
+    private Color bg = Color.FromArgb(10, 15, 27), sideBg = Color.FromArgb(14, 22, 38), cardBg = Color.FromArgb(21, 31, 49);
+    private Color accent = Color.FromArgb(74, 155, 255), text = Color.FromArgb(241, 246, 255), muted = Color.FromArgb(158, 174, 198);
     private readonly Color lightBg = Color.FromArgb(241, 245, 251), lightSide = Color.FromArgb(249, 251, 255), lightCard = Color.White;
     private Panel? pageHost; private Label? cpuNumber, ramNumber, pageHeading, pageSubheading, statusLabel;
     private string currentPage = "home"; private readonly System.Windows.Forms.Timer liveTimer = new() { Interval = 1000 };
     private readonly System.Windows.Forms.Timer motionTimer = new() { Interval = 16 }; private int motionFrame;
     private readonly System.Windows.Forms.Timer scanClock = new() { Interval = 1000 }; private Stopwatch? activeScanWatch; private Label? scanTimerLabel, scanStageLabel; private ProgressBar? scanProgressBar; private TimeSpan expectedScanDuration = TimeSpan.FromMinutes(20);
     private readonly WindowsPerformanceService performance = new();
-    private readonly List<Button> navButtons = new();
+    private readonly List<NavButton> navButtons = new();
+    private readonly Dictionary<string, Control> pageCache = new();
+    private readonly System.Windows.Forms.Timer uiTimer = new() { Interval = 60 }; private float uiPhase;
     private bool Dark => AppTheme.IsDark;
+    private void ApplyPalette()
+    {
+        if (AppTheme.Mode == AppTheme.ThemeMode.Comfort)
+        {
+            bg = Color.FromArgb(28, 25, 22); sideBg = Color.FromArgb(34, 30, 26); cardBg = Color.FromArgb(43, 38, 32);
+            accent = Color.FromArgb(232, 170, 98); text = Color.FromArgb(236, 229, 217); muted = Color.FromArgb(172, 159, 140);
+        }
+        else
+        {
+            bg = Color.FromArgb(10, 15, 27); sideBg = Color.FromArgb(14, 22, 38); cardBg = Color.FromArgb(21, 31, 49);
+            accent = Color.FromArgb(74, 155, 255); text = Color.FromArgb(241, 246, 255); muted = Color.FromArgb(158, 174, 198);
+        }
+    }
     private Color Background => Dark ? bg : lightBg;
     private Color SidebarColor => Dark ? sideBg : lightSide;
     private Color CardColor => Dark ? cardBg : lightCard;
@@ -29,30 +44,33 @@ public sealed class MainForm : Form
     public MainForm()
     {
         Text = "GameLagDoctor"; MinimumSize = new Size(1080, 720); Size = new Size(1440, 900);
+        if (LoadAppIcon() is { } appIcon) Icon = appIcon;
         StartPosition = FormStartPosition.CenterScreen; Font = new Font("Segoe UI", 10.5f); DoubleBuffered = true; AutoScaleMode = AutoScaleMode.Dpi;
         // Recover any temporary changes left behind by a crash or forced shutdown.
         performance.RestorePending();
         RenderShell();
-        Shown += (_, _) => ResizeCurrentPage();
-        liveTimer.Tick += (_, _) => { RefreshLiveStats(); if (performance.CheckTargetExited()) SetStatus(L("Game closed. CPU priority and power plan were restored.", "اللعبة قفلت؛ رجّعت أولوية المعالج وخطة الطاقة.")); }; liveTimer.Start();
+        Shown += (_, _) => { ResizeCurrentPage(); var warm = new System.Windows.Forms.Timer { Interval = 900 }; warm.Tick += (_, _) => { warm.Stop(); warm.Dispose(); PrebuildPages(); }; warm.Start(); };
+        liveTimer.Tick += (_, _) => { RefreshLiveStats(); try { if (performance.CheckTargetExited()) SetStatus(L("Game closed. CPU priority and power plan were restored.", "اللعبة قفلت؛ رجّعت أولوية المعالج وخطة الطاقة.")); } catch { } }; liveTimer.Start();
+        uiTimer.Tick += (_, _) => TickUi(); uiTimer.Start();
         motionTimer.Tick += (_, _) => AnimatePage();
         scanClock.Tick += (_, _) => UpdateScanClock();
-        FormClosing += (_, _) => { liveTimer.Stop(); motionTimer.Stop(); scanClock.Stop(); performance.Restore(); };
+        FormClosing += (_, _) => { liveTimer.Stop(); motionTimer.Stop(); scanClock.Stop(); uiTimer.Stop(); liveTimer.Dispose(); motionTimer.Dispose(); scanClock.Dispose(); uiTimer.Dispose(); performance.Restore(); };
     }
 
     private string L(string en, string ar) => AppLanguage.T(en, ar);
 
     private void RenderShell()
     {
-        SuspendLayout(); Controls.Clear(); navButtons.Clear(); BackColor = Background; ForeColor = MainText;
+        ApplyPalette();
+        SuspendLayout(); Controls.Clear(); navButtons.Clear(); pageCache.Clear(); BackColor = Background; ForeColor = MainText;
         var frame = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Background, Padding = new Padding(0) };
         frame.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 272)); frame.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         Controls.Add(frame);
         frame.Controls.Add(BuildSidebar(), 0, 0);
-        var main = new Panel { Dock = DockStyle.Fill, BackColor = Background, Padding = new Padding(38, 28, 38, 30) };
+        var main = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Background, Padding = new Padding(38, 28, 38, 30) };
         frame.Controls.Add(main, 1, 0);
         var header = BuildHeader(); header.Dock = DockStyle.Top; header.Height = 96;
-        pageHost = new Panel { Dock = DockStyle.Fill, BackColor = Background, AutoScroll = true, Padding = new Padding(0, 4, 8, 18) };
+        pageHost = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Background, AutoScroll = true, Padding = new Padding(0, 4, 8, 18) };
         pageHost.Resize += (_, _) => ResizeCurrentPage();
         main.Controls.Add(pageHost); main.Controls.Add(header);
         ShowPage(currentPage, animate: false);
@@ -65,23 +83,61 @@ public sealed class MainForm : Form
         side.RowStyles.Add(new RowStyle(SizeType.Absolute, 132)); side.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); side.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
         side.Controls.Add(new BrandPanel { Dock = DockStyle.Fill, BackColor = SidebarColor }, 0, 0);
         var nav = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = false, BackColor = SidebarColor, Padding = new Padding(0, 20, 0, 0) };
-        AddNav(nav, "⌂", L("Overview", "نظرة عامة"), "home");
-        AddNav(nav, "▣", L("Device details", "معلومات الجهاز"), "device");
-        AddNav(nav, "◉", L("Diagnostics", "فحص المشاكل"), "diagnostics");
-        AddNav(nav, "⚡", L("Game performance", "أداء الألعاب"), "boost");
-        AddNav(nav, "盾", L("Security", "الحماية"), "security");
+        AddNav(nav, NavGlyph.Home, L("Overview", "نظرة عامة"), "home");
+        AddNav(nav, NavGlyph.Device, L("Device details", "معلومات الجهاز"), "device");
+        AddNav(nav, NavGlyph.Diagnostics, L("Diagnostics", "فحص المشاكل"), "diagnostics");
+        AddNav(nav, NavGlyph.Boost, L("Game performance", "أداء الألعاب"), "boost");
+        AddNav(nav, NavGlyph.Security, L("Security", "الحماية"), "security");
         side.Controls.Add(nav, 0, 1);
-        var contact = new Button { Dock = DockStyle.Fill, Text = "bisho_cs", FlatStyle = FlatStyle.Flat, BackColor = Dark ? Color.FromArgb(13, 112, 87) : Color.FromArgb(18, 125, 94), ForeColor = Color.White, Font = new Font("Segoe UI", 11, FontStyle.Bold), Cursor = Cursors.Hand, Margin = new Padding(0), AccessibleName = "Open WhatsApp chat with bisho_cs" };
+        var contact = new Button { Dock = DockStyle.Fill, Text = string.Empty, FlatStyle = FlatStyle.Flat, BackColor = Dark ? Color.FromArgb(13, 112, 87) : Color.FromArgb(18, 125, 94), ForeColor = Color.White, Font = new Font("Segoe UI", 11, FontStyle.Bold), Cursor = Cursors.Hand, Margin = new Padding(0), AccessibleName = "Open WhatsApp chat with bisho_cs" };
         contact.FlatAppearance.BorderSize = 0; contact.FlatAppearance.MouseOverBackColor = Color.FromArgb(18, 135, 102); contact.SizeChanged += (_, _) => ApplyRoundedRegion(contact, 12); contact.Paint += (_, e) => PaintWhatsApp(contact, e.Graphics); contact.Click += (_, _) => OpenWhatsAppChat();
         side.Controls.Add(contact, 0, 2); return side;
     }
 
-    private void AddNav(FlowLayoutPanel nav, string icon, string title, string page)
+    private void AddNav(FlowLayoutPanel nav, NavGlyph icon, string title, string page)
     {
-        var b = new Button { Width = 230, Height = 54, Text = $"  {icon}     {title}", TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(15, 0, 8, 0), Margin = new Padding(0, 0, 0, 10), FlatStyle = FlatStyle.Flat, BackColor = SidebarColor, ForeColor = SecondaryText, Font = new Font("Segoe UI", 10.5f, FontStyle.Bold), Cursor = Cursors.Hand };
-        b.FlatAppearance.BorderSize = 0; b.FlatAppearance.MouseOverBackColor = CardColor; b.SizeChanged += (_, _) => ApplyRoundedRegion(b, 10);
-        b.Paint += (_, e) => { if (currentPage == page) { using var brush = new SolidBrush(accent); var x = AppLanguage.IsEnglish ? 0 : b.Width - 4; e.Graphics.FillRectangle(brush, x, 9, 4, b.Height - 18); } };
-        b.Click += (_, _) => ShowPage(page); nav.Controls.Add(b); navButtons.Add(b);
+        var item = new NavButton
+        {
+            Text = title, Icon = icon, Width = 230, Height = 54, Margin = new Padding(0, 0, 0, 10),
+            Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
+            BaseBack = SidebarColor, HoverBack = CardColor, IdleText = SecondaryText, ActiveText = MainText,
+            Accent = accent, BarOnRight = !AppLanguage.IsEnglish, Cursor = Cursors.Hand, TabStop = false
+        };
+        item.Click += (_, _) => ShowPage(page);
+        nav.Controls.Add(item); navButtons.Add(item);
+    }
+
+    private void AnimatedRebuild(Action rebuild)
+    {
+        var fadeOut = new System.Windows.Forms.Timer { Interval = 14 };
+        var step = 0;
+        fadeOut.Tick += (_, _) =>
+        {
+            step++;
+            try { Opacity = Math.Max(0.2, 1.0 - step / 5.0); } catch { }
+            if (step < 5) return;
+            fadeOut.Stop(); fadeOut.Dispose();
+            try { rebuild(); } catch { }
+            var fadeIn = new System.Windows.Forms.Timer { Interval = 14 };
+            var back = 0;
+            fadeIn.Tick += (_, _) =>
+            {
+                back++;
+                try { Opacity = Math.Min(1.0, 0.2 + back / 5.0); } catch { }
+                if (back < 5) return;
+                fadeIn.Stop(); fadeIn.Dispose();
+                try { Opacity = 1.0; } catch { }
+            };
+            fadeIn.Start();
+        };
+        fadeOut.Start();
+    }
+
+    private void TickUi()
+    {
+        uiPhase += 0.14f;
+        if (uiPhase > 628f) uiPhase -= 628f;
+        foreach (var item in navButtons) item.Tick(uiPhase);
     }
 
     private Control BuildHeader()
@@ -90,31 +146,38 @@ public sealed class MainForm : Form
         pageHeading = new Label { AutoSize = true, Location = new Point(0, 3), Font = new Font("Segoe UI", 27, FontStyle.Bold), ForeColor = MainText, Text = "" };
         pageSubheading = new Label { AutoSize = true, Location = new Point(2, 61), Font = new Font("Segoe UI", 11.5f), ForeColor = SecondaryText, Text = "" };
         statusLabel = new Label { AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right, Font = new Font("Segoe UI", 10), ForeColor = SecondaryText, TextAlign = ContentAlignment.MiddleRight };
+        switchMeter = new Label { AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right, Font = new Font("Segoe UI", 8.5f), ForeColor = SecondaryText, Text = "" };
+        header.Controls.Add(switchMeter);
         var actions = new FlowLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, BackColor = Background, Padding = new Padding(0), Margin = new Padding(0) };
-        var lang = ToolbarButton(AppLanguage.IsEnglish ? "عربي مصري" : "English"); lang.Click += (_, _) => { AppLanguage.Toggle(); RenderShell(); };
-        var theme = ToolbarButton(Dark ? "☀  " + L("Light", "فاتح") : "☾  " + L("Dark", "داكن")); theme.Click += (_, _) => { AppTheme.Toggle(); RenderShell(); };
+        var lang = ToolbarButton(AppLanguage.IsEnglish ? "عربي مصري" : "English"); lang.Click += (_, _) => AnimatedRebuild(() => { AppLanguage.Toggle(); RenderShell(); });
+        var theme = ToolbarButton(AppTheme.Mode switch
+        {
+            AppTheme.ThemeMode.Dark => "☀  " + L("Light", "فاتح"),
+            AppTheme.ThemeMode.Light => "◐  " + L("Comfort", "مريح للعين"),
+            _ => "☾  " + L("Dark", "داكن")
+        });
+        theme.Click += (_, _) => AnimatedRebuild(() => { AppTheme.Cycle(); RenderShell(); });
         actions.Controls.Add(lang); actions.Controls.Add(theme);
         header.Controls.Add(pageHeading); header.Controls.Add(pageSubheading); header.Controls.Add(statusLabel); header.Controls.Add(actions);
         header.Paint += (_, e) => { using var pen = new Pen(Dark ? Color.FromArgb(34, 47, 67) : Color.FromArgb(222, 230, 240)); e.Graphics.DrawLine(pen, 0, header.Height - 1, header.Width, header.Height - 1); };
-        header.Resize += (_, _) => { actions.Location = new Point(Math.Max(0, header.ClientSize.Width - actions.Width), 8); statusLabel.Location = new Point(Math.Max(0, header.ClientSize.Width - actions.Width - statusLabel.Width - 18), 60); };
+        header.Resize += (_, _) => { actions.Location = new Point(Math.Max(0, header.ClientSize.Width - actions.Width), 8); statusLabel.Location = new Point(Math.Max(0, header.ClientSize.Width - actions.Width - statusLabel.Width - 18), 60); if (switchMeter != null) switchMeter.Location = new Point(Math.Max(0, header.ClientSize.Width - switchMeter.Width - 2), 80); };
         return header;
     }
 
     private Button ToolbarButton(string title)
     {
         var b = new Button { Text = title, AutoSize = true, Height = 42, MinimumSize = new Size(98, 42), FlatStyle = FlatStyle.Flat, BackColor = CardColor, ForeColor = MainText, Font = new Font("Segoe UI", 10, FontStyle.Bold), Cursor = Cursors.Hand, Margin = new Padding(7, 0, 0, 0), Padding = new Padding(12, 0, 12, 0) };
-        b.FlatAppearance.BorderColor = Dark ? Color.FromArgb(50, 65, 88) : Color.FromArgb(222, 229, 239); b.SizeChanged += (_, _) => ApplyRoundedRegion(b, 9); return b;
+        b.FlatAppearance.BorderColor = Dark ? Color.FromArgb(50, 65, 88) : Color.FromArgb(222, 229, 239); b.FlatAppearance.MouseOverBackColor = Dark ? Color.FromArgb(30, 44, 66) : Color.FromArgb(236, 242, 251); b.SizeChanged += (_, _) => ApplyRoundedRegion(b, 9); return b;
     }
 
     private void ShowPage(string page, bool animate = true)
     {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         currentPage = page; if (pageHost is null) return;
-        pageHost.SuspendLayout(); pageHost.Controls.Clear(); pageHost.BackColor = Background;
+        pageHost.SuspendLayout(); pageHost.BackColor = Background;
         for (var i = 0; i < navButtons.Count; i++)
         {
-            var active = i == Array.IndexOf(new[] { "home", "device", "diagnostics", "boost", "security" }, page);
-            navButtons[i].BackColor = active ? (Dark ? Color.FromArgb(30, 54, 84) : Color.FromArgb(229, 240, 255)) : SidebarColor;
-            navButtons[i].ForeColor = active ? accent : SecondaryText;
+            navButtons[i].Active = i == Array.IndexOf(new[] { "home", "device", "diagnostics", "boost", "security" }, page);
             navButtons[i].Invalidate();
         }
         var title = page switch { "device" => L("Device details", "معلومات الجهاز"), "diagnostics" => L("System diagnostics", "فحص الكمبيوتر"), "boost" => L("Game performance", "أداء الألعاب"), "security" => L("Security center", "مركز الحماية"), _ => L("Performance overview", "نظرة عامة على الأداء") };
@@ -125,24 +188,76 @@ public sealed class MainForm : Form
             "boost" => L("Choose practical, reversible performance settings", "اختار إعدادات أداء عملية وتقدر ترجعها"),
             "security" => L("Run a scan with Microsoft Defender", "افحص الجهاز باستخدام Microsoft Defender"),
             _ => L("Live system status and useful actions", "متابعة مباشرة للجهاز وأدوات مفيدة") };
-        var body = PageFlow();
-        switch (page) { case "device": BuildDevice(body); break; case "diagnostics": BuildDiagnostics(body); break; case "boost": BuildBoost(body); break; case "security": BuildSecurity(body); break; default: BuildHome(body); break; }
-        body.Location = new Point(0, animate ? 16 : 0); pageHost.Controls.Add(body); pageHost.ResumeLayout(true); ResizeCurrentPage();
-        motionFrame = 0; motionTimer.Stop(); if (animate) motionTimer.Start();
+        Control body;
+        if (!pageCache.TryGetValue(page, out var existing) || existing.IsDisposed)
+        {
+            body = PageFlow();
+            body.SuspendLayout();
+            switch (page) { case "device": BuildDevice((FlowLayoutPanel)body); break; case "diagnostics": BuildDiagnostics((FlowLayoutPanel)body); break; case "boost": BuildBoost((FlowLayoutPanel)body); break; case "security": BuildSecurity((FlowLayoutPanel)body); break; default: BuildHome((FlowLayoutPanel)body); break; }
+            body.ResumeLayout(false);
+            pageCache[page] = body;
+            body.Visible = false;
+            pageHost.Controls.Add(body);
+        }
+        else body = existing;
+        // Pages stay parented once built; switching only toggles visibility, so no re-layout of the page tree.
+        foreach (Control other in pageHost.Controls) if (!ReferenceEquals(other, body) && other.Visible) other.Visible = false;
+        body.Location = new Point(0, 0);
+        body.Visible = true;
+        body.BringToFront();
+        pageHost.ResumeLayout(true); ResizeCurrentPage();
+        clock.Stop(); if (switchMeter is { IsDisposed: false }) switchMeter.Text = "\u062A\u0646\u0642\u0644 " + clock.ElapsedMilliseconds + " ms";
     }
 
     private FlowLayoutPanel PageFlow() => new() { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowOnly, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Background, Margin = new Padding(0), Padding = new Padding(0), Width = Math.Max(520, (pageHost?.ClientSize.Width ?? 920) - 24), RightToLeft = RightToLeft.No };
-    private void AnimatePage() { if (pageHost is null || pageHost.Controls.Count == 0) { motionTimer.Stop(); return; } motionFrame++; var t = Math.Min(1d, motionFrame / 12d); var eased = 1d - Math.Pow(1d - t, 3); var p = pageHost.Controls[0]; p.Location = new Point(0, (int)Math.Round(18 * (1d - eased))); if (motionFrame >= 12) motionTimer.Stop(); }
+    private void AnimatePage() { if (pageHost is null || pageHost.Controls.Count == 0) { motionTimer.Stop(); return; } motionFrame++; var t = Math.Min(1d, motionFrame / 9d); var eased = 1d - Math.Pow(1d - t, 3); var p = pageHost.Controls[0]; p.Location = new Point(0, (int)Math.Round(14 * (1d - eased))); if (motionFrame >= 9) motionTimer.Stop(); }
 
+    private bool resizingPage; private Label? switchMeter;
     private void ResizeCurrentPage()
     {
-        if (pageHost is null || pageHost.Controls.Count != 1 || pageHost.Controls[0] is not FlowLayoutPanel flow) return;
-        var width = Math.Max(520, pageHost.ClientSize.Width - 24); flow.MinimumSize = new Size(width, 0); flow.Width = width;
-        foreach (Control c in flow.Controls)
+        if (resizingPage || pageHost is null) return;
+        FlowLayoutPanel? flow = null;
+        foreach (Control c in pageHost.Controls) if (c.Visible && c is FlowLayoutPanel f) { flow = f; break; }
+        if (flow is null) return;
+        var width = Math.Max(520, pageHost.ClientSize.Width - 24);
+        if (flow.MinimumSize.Width == width) return;
+        resizingPage = true;
+        try
         {
-            if (c is TableLayoutPanel) { c.MinimumSize = new Size(width - 10, 0); c.Width = width - 10; }
-            else if (c is TextBox) c.Width = width - 10;
+            flow.SuspendLayout();
+            flow.MinimumSize = new Size(width, 0); flow.Width = width;
+            foreach (Control c in flow.Controls)
+            {
+                if (c is TableLayoutPanel) { if (c.Width != width - 10) { c.MinimumSize = new Size(width - 10, 0); c.Width = width - 10; } }
+                else if (c is TextBox) { if (c.Width != width - 10) c.Width = width - 10; }
+            }
+            flow.ResumeLayout();
         }
+        finally { resizingPage = false; }
+    }
+
+    private void PrebuildPages()
+    {
+        var queue = new Queue<string>(new[] { "device", "diagnostics", "boost", "security" });
+        var builder = new System.Windows.Forms.Timer { Interval = 250 };
+        builder.Tick += (_, _) =>
+        {
+            if (queue.Count == 0) { builder.Stop(); builder.Dispose(); return; }
+            var page = queue.Dequeue();
+            if (pageCache.ContainsKey(page)) return;
+            try
+            {
+                var flow = PageFlow();
+                flow.SuspendLayout();
+                switch (page) { case "device": BuildDevice(flow); break; case "diagnostics": BuildDiagnostics(flow); break; case "boost": BuildBoost(flow); break; default: BuildSecurity(flow); break; }
+                flow.ResumeLayout(false);
+                flow.Visible = false;
+                pageHost?.Controls.Add(flow);
+                pageCache[page] = flow;
+            }
+            catch { }
+        };
+        builder.Start();
     }
 
     private void BuildHome(FlowLayoutPanel body)
@@ -177,31 +292,49 @@ public sealed class MainForm : Form
     private void BuildDiagnostics(FlowLayoutPanel body)
     {
         var card = Card(L("Windows health checks", "فحوصات حالة ويندوز"));
-        AddParagraph(card, L("Checks drive space, active processes, device status, startup entries, and Windows system files. These checks report findings; they do not delete files or repair Windows automatically.", "بيفحص مساحة الأقراص والبرامج الشغالة وحالة الأجهزة وبرامج بدء التشغيل وملفات ويندوز. الفحص بيعرض النتيجة بس، ومش بيمسح ملفات أو يصلّح ويندوز تلقائي."));
+        AddParagraph(card, L("The quick scan checks drive space, running apps, device status and startup entries, then gives you a short list of what needs attention. The Windows file check (SFC and DISM) is separate because it can take 10 to 20 minutes.", "الفحص السريع بيشوف مساحة الأقراص والبرامج الشغالة وحالة الأجهزة وبرامج بدء التشغيل، وبعدها بيديك لستة قصيرة باللي محتاج انتباهك. فحص ملفات ويندوز (SFC وDISM) منفصل لأنه ممكن ياخد من 10 لـ 20 دقيقة."));
         var report = Report(L("Select Start scan to generate a report.", "اضغط ابدأ الفحص عشان يظهر التقرير."));
         var scanInfo = new Panel { Width = Math.Max(480, (pageHost?.ClientSize.Width ?? 900) - 90), Height = 96, BackColor = Dark ? Color.FromArgb(17, 27, 43) : Color.FromArgb(244, 248, 253), Margin = new Padding(0, 8, 0, 8), Padding = new Padding(15), Visible = false };
         scanTimerLabel = new Label { Dock = DockStyle.Top, Height = 26, ForeColor = MainText, Font = new Font("Segoe UI", 11, FontStyle.Bold), TextAlign = ContentAlignment.MiddleLeft };
         scanStageLabel = new Label { Dock = DockStyle.Bottom, Height = 22, ForeColor = SecondaryText, Font = new Font("Segoe UI", 9.5f), TextAlign = ContentAlignment.MiddleLeft };
         scanProgressBar = new ProgressBar { Dock = DockStyle.Bottom, Height = 7, Style = ProgressBarStyle.Marquee, MarqueeAnimationSpeed = 24, Visible = false };
         scanInfo.Controls.Add(scanTimerLabel); scanInfo.Controls.Add(scanProgressBar); scanInfo.Controls.Add(scanStageLabel);
-        Button start = null!;
-        start = Action(L("Start scan", "ابدأ الفحص"), async () =>
+
+        Button quick = null!, deep = null!;
+        var quickDone = false;
+        var progress = new Progress<string>(stage => { if (!IsDisposed && scanStageLabel is { IsDisposed: false }) scanStageLabel.Text = stage; });
+
+        async Task RunAsync(Button button, Func<string> work, string runningLabel, bool isDeep)
         {
-            start.Enabled = false; start.Text = L("Scanning…", "جاري الفحص…");
-            expectedScanDuration = ReadPreviousScanDuration(); activeScanWatch = Stopwatch.StartNew();
+            quick.Enabled = false; deep.Enabled = false; button.Text = runningLabel; UseWaitCursor = true;
+            expectedScanDuration = isDeep ? TimeSpan.FromMinutes(15) : TimeSpan.FromSeconds(8);
+            activeScanWatch = Stopwatch.StartNew();
             scanInfo.Visible = true; scanProgressBar.Visible = true; scanStageLabel.Text = L("Preparing Windows checks…", "جاري تجهيز فحوصات ويندوز…"); UpdateScanClock(); scanClock.Start();
             SetStatus(L("Scanning Windows…", "جاري فحص ويندوز…"));
-            var progress = new Progress<string>(stage => { if (!IsDisposed && scanStageLabel is { IsDisposed: false }) scanStageLabel.Text = stage; });
             try
             {
-                report.Text = AppLanguage.Localize(await Task.Run(() => SystemInspector.ScanWindows(progress)));
-                activeScanWatch.Stop(); SavePreviousScanDuration(activeScanWatch.Elapsed);
+                var result = AppLanguage.Localize(await Task.Run(work));
+                activeScanWatch.Stop();
+                if (isDeep) report.Text = quickDone && report.Text.Trim().Length > 0 ? report.Text.TrimEnd() + Environment.NewLine + Environment.NewLine + result : result;
+                else { report.Text = result; quickDone = true; SavePreviousScanDuration(activeScanWatch.Elapsed); }
                 scanStageLabel.Text = L("Scan completed", "الفحص خلص"); SetStatus(L("Scan finished", "الفحص خلص"));
             }
-            catch (Exception ex) { report.Text = L("Unable to complete the scan:\r\n", "مش قادر أكمل الفحص:\r\n") + ex.Message; scanStageLabel.Text = L("Scan ended with an error", "الفحص وقف بسبب خطأ"); SetStatus(L("Scan failed", "الفحص ماكملش")); }
-            finally { scanClock.Stop(); scanProgressBar.Visible = false; if (!start.IsDisposed) { start.Enabled = true; start.Text = L("Start scan", "ابدأ الفحص"); } }
-        });
-        AddContent(card, start); AddContent(card, scanInfo); body.Controls.Add(card); body.Controls.Add(report);
+            catch (Exception ex)
+            {
+                report.Text = L("Unable to complete the scan:\r\n", "مش قادر أكمل الفحص:\r\n") + ex.Message;
+                scanStageLabel.Text = L("Scan ended with an error", "الفحص وقف بسبب خطأ"); SetStatus(L("Scan failed", "الفحص ماكملش"));
+            }
+            finally
+            {
+                scanClock.Stop(); scanProgressBar.Visible = false; UseWaitCursor = false;
+                if (!quick.IsDisposed) { quick.Enabled = true; quick.Text = L("Quick scan", "فحص سريع"); }
+                if (!deep.IsDisposed) { deep.Enabled = true; deep.Text = L("Windows file check (slow)", "فحص ملفات ويندوز (بطيء)"); }
+            }
+        }
+
+        quick = Action(L("Quick scan", "فحص سريع"), async () => await RunAsync(quick, () => SystemInspector.ScanQuick(progress), L("Scanning…", "جاري الفحص…"), false));
+        deep = SecondaryAction(L("Windows file check (slow)", "فحص ملفات ويندوز (بطيء)"), async () => await RunAsync(deep, () => SystemInspector.ScanDeep(progress), L("Checking files…", "جاري فحص الملفات…"), true));
+        AddContent(card, quick); AddContent(card, deep); AddContent(card, scanInfo); body.Controls.Add(card); body.Controls.Add(report);
     }
 
     private void UpdateScanClock()
@@ -232,11 +365,43 @@ public sealed class MainForm : Form
         AddContent(oc, check); AddContent(oc, compatibility); AddContent(oc, SecondaryAction(L("View full hardware report", "اعرض تقرير الجهاز بالكامل"), () => ShowPage("device"))); body.Controls.Add(oc);
         _ = LoadReport(compatibility, SystemInspector.GetTuningCompatibilityReport);
 
+        var cores = Card(L("CPU cores", "أنوية المعالج"));
+        AddParagraph(cores, L("Windows runs all cores on its own and parks the ones it is not using. You can limit how many cores Windows uses, or stop the parking so every core stays ready. Changing the core count needs a restart to take effect, and Stop restores your original setting.", "ويندوز بيشغّل كل الأنوية أوتوماتيك وبيوقف اللي مش مستخدم منها. تقدر تحدّد عدد الأنوية اللي ويندوز يستخدمها، أو توقف الإيقاف المؤقت عشان كل الأنوية تفضل جاهزة. تغيير عدد الأنوية محتاج ريستارت عشان يتطبق، وزر الإيقاف بيرجّع إعدادك الأصلي."));
+        var corePicker = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300, Font = new Font("Segoe UI", 11), Margin = new Padding(0, 8, 12, 8) };
+        corePicker.Items.Add(L("All cores (Windows default)", "كل الأنوية (الافتراضي)"));
+        for (var core = 2; core < Environment.ProcessorCount; core++) corePicker.Items.Add(string.Format(L("{0} cores", "{0} أنوية"), core));
+        corePicker.SelectedIndex = 0;
+        var coreState = new Label { AutoSize = true, ForeColor = SecondaryText, Font = new Font("Segoe UI", 10), Margin = new Padding(0, 6, 0, 6) };
+        var currentLimit = WindowsPerformanceService.CurrentCoreLimit();
+        coreState.Text = currentLimit is int limited
+            ? string.Format(L("Windows is currently limited to {0} of {1} cores.", "ويندوز دلوقتي محدود على {0} من {1} أنوية."), limited, Environment.ProcessorCount)
+            : string.Format(L("Windows is using all {0} cores right now.", "ويندوز بيستخدم كل الأنوية ({0}) دلوقتي."), Environment.ProcessorCount);
+        if (currentLimit is int preset) { var index = preset - 1; if (index >= 0 && index < corePicker.Items.Count) corePicker.SelectedIndex = index; }
+        var coreRow = ButtonRow();
+        var coreApply = Action(L("Apply core setting", "طبّق إعداد الأنوية"), () =>
+        {
+            try
+            {
+                int? wanted = corePicker.SelectedIndex <= 0 ? null : corePicker.SelectedIndex + 1;
+                performance.SetCoreLimit(wanted);
+                coreState.Text = wanted is int limited
+                    ? string.Format(L("Windows will use {0} of {1} cores after the next restart.", "ويندوز هيستخدم {0} من {1} أنوية بعد الريستارت الجاي."), limited, Environment.ProcessorCount)
+                    : string.Format(L("Windows will go back to all {0} cores after the next restart.", "ويندوز هيرجع يستخدم كل الأنوية ({0}) بعد الريستارت الجاي."), Environment.ProcessorCount);
+                MessageBox.Show(L("Saved. Restart Windows for the change to take effect. Stop restores your original setting, and that also needs a restart.", "اتحفظ. اعمل ريستارت لويندوز عشان التغيير يتطبق. زر الإيقاف بيرجّع إعدادك الأصلي، وكمان محتاج ريستارت."), "GameLagDoctor", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex) { Error(L("Could not change the core setting.\r\n", "مش قادر أغيّر إعداد الأنوية.\r\n") + ex.Message); }
+        });
+        coreRow.Controls.Add(coreApply); coreRow.Controls.Add(corePicker);
+        var stayReady = new CheckBox { Text = L("Keep every core ready while I play (no restart needed)", "خلي كل الأنوية جاهزة وقت اللعب (من غير ريستارت)"), AutoSize = true, ForeColor = MainText, Font = new Font("Segoe UI", 10.5f), Margin = new Padding(0, 8, 0, 8) };
+        stayReady.CheckedChanged += (_, _) => { try { if (stayReady.Checked) performance.ApplyCpuScheduling(); else performance.RestoreCpuSchedulingNow(); SetStatus(stayReady.Checked ? L("Cores are kept ready; Stop restores it.", "الأنوية بقت جاهزة؛ زر الإيقاف بيرجّعها.") : L("Core parking returned to the Windows default.", "الإيقاف المؤقت للأنوية رجع لافتراضي ويندوز.")); } catch (Exception ex) { Error(ex.Message); } };
+        AddContent(cores, coreRow); AddContent(cores, stayReady); AddContent(cores, coreState);
+        body.Controls.Add(cores);
+
         var proc = Card(L("Temporary game performance session", "جلسة أداء مؤقتة للعبة"));
         AddParagraph(proc, L("Select a running game or app. Start applies Windows High Performance and raises that process to High CPU scheduling priority right away. Stop restores the prior settings; the session also restores them when the selected app exits or GameLagDoctor closes.", "اختار لعبة أو برنامج شغال. تشغيل الجلسة بيحوّل ويندوز لأعلى أداء ويدي للعملية أولوية معالج High فورًا. الإيقاف بيرجّع الإعدادات القديمة، وكمان بترجع لما اللعبة تقفل أو تقفل GameLagDoctor."));
         AddParagraph(proc, L("This does not change CPU/GPU clock or voltage and cannot promise extra FPS. It removes Windows power-plan and scheduling limits where they apply. Keep the app open during the session.", "الجلسة دي مش بتغيّر تردد أو فولت المعالج وكرت الشاشة ومش ضمان لزيادة FPS. هي بتشيل قيود خطة الطاقة وجدولة ويندوز لما تكون مؤثرة. سيب التطبيق مفتوح طول الجلسة."));
         AddParagraph(proc, L("Only visible user applications are listed below. Select the game or app to boost, and check any other apps you want to close gracefully before starting the session. Windows services and protected system processes are never offered for closing.", "القائمة دي بتعرض برامج المستخدم المفتوحة والظاهرة فقط. اختار اللعبة أو البرنامج اللي عايز ترفع أداءه، واعمل علامة على البرامج الأخرى اللي عايز تقفلها بشكل آمن قبل بدء الجلسة. خدمات ويندوز والعمليات المحمية مش هتظهر للإغلاق."));
-        var list = new ListView { Width = Math.Max(480, (pageHost?.ClientSize.Width ?? 900) - 90), Height = 230, View = View.Details, CheckBoxes = true, FullRowSelect = true, GridLines = true, HideSelection = false, MultiSelect = false, Font = new Font("Segoe UI", 10), BackColor = Dark ? Color.FromArgb(14, 22, 36) : Color.White, ForeColor = MainText, Margin = new Padding(4, 8, 10, 4) };
+        var list = new ListView { Width = Math.Max(480, (pageHost?.ClientSize.Width ?? 900) - 90), Height = 230, View = View.Details, CheckBoxes = true, FullRowSelect = true, GridLines = true, HideSelection = false, MultiSelect = false, Cursor = Cursors.Hand, Font = new Font("Segoe UI", 10), BackColor = Dark ? Color.FromArgb(14, 22, 36) : Color.White, ForeColor = MainText, Margin = new Padding(4, 8, 10, 4) };
         list.Columns.Add(L("Running application", "البرنامج الشغال"), 270);
         list.Columns.Add(L("Memory", "الذاكرة"), 110);
         list.Columns.Add(L("Process ID", "رقم العملية"), 100);
@@ -252,6 +417,20 @@ public sealed class MainForm : Form
 
     private void BuildSecurity(FlowLayoutPanel body)
     {
+        var health = Card(L("Security health", "حالة الحماية"));
+        AddParagraph(health, L("Checks Defender, the firewall, Windows Update, recent system errors and the network, then tells you what needs attention. These checks only report; nothing is changed.", "بيفحص Defender والجدار الناري وويندوز أبديت وأخطاء النظام الأخيرة والشبكة، وبعدها يقولك إيه اللي محتاج انتباهك. الفحص بيعرض بس ومش بيغيّر حاجة."));
+        var securityReport = Report(L("Select Check security to see the result.", "اضغط افحص الحماية عشان تشوف النتيجة."), 340);
+        Button securityCheck = null!;
+        securityCheck = Action(L("Check security", "افحص الحماية"), async () =>
+        {
+            securityCheck.Enabled = false; securityCheck.Text = L("Checking…", "جاري الفحص…"); UseWaitCursor = true;
+            SetStatus(L("Checking security…", "جاري فحص الحماية…"));
+            try { securityReport.Text = AppLanguage.Localize(await Task.Run(() => SystemInspector.ScanSecurity())); SetStatus(L("Security check finished", "فحص الحماية خلص")); }
+            catch (Exception ex) { securityReport.Text = L("Unable to complete the check:\r\n", "مش قادر أكمل الفحص:\r\n") + ex.Message; SetStatus(L("Security check failed", "فحص الحماية ماكملش")); }
+            finally { UseWaitCursor = false; if (!securityCheck.IsDisposed) { securityCheck.Enabled = true; securityCheck.Text = L("Check security", "افحص الحماية"); } }
+        });
+        AddContent(health, securityCheck); body.Controls.Add(health); body.Controls.Add(securityReport);
+
         var card = Card(L("Microsoft Defender", "Microsoft Defender"));
         AddParagraph(card, L("Run a quick or full scan using Microsoft Defender installed in Windows. Windows may request administrator permission. A full scan can take a long time.", "شغّل فحص سريع أو كامل باستخدام Microsoft Defender الموجود في ويندوز. ممكن ويندوز يطلب صلاحية مسؤول، والفحص الكامل ممكن ياخد وقت."));
         var row = ButtonRow(); row.Controls.Add(Action(L("Quick scan", "فحص سريع"), () => StartDefenderScan(false))); row.Controls.Add(SecondaryAction(L("Full scan", "فحص كامل"), () => StartDefenderScan(true))); row.Controls.Add(SecondaryAction(L("Open Windows Security", "افتح أمان ويندوز"), OpenSecurity));
@@ -262,13 +441,36 @@ public sealed class MainForm : Form
     {
         var p = new TableLayoutPanel { Width = Math.Max(510, (pageHost?.ClientSize.Width ?? 920) - 34), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowOnly, ColumnCount = 1, RowCount = 2, BackColor = CardColor, Padding = new Padding(26), Margin = new Padding(0, 0, 0, 22), RightToLeft = AppLanguage.IsEnglish ? RightToLeft.No : RightToLeft.Yes };
         p.SizeChanged += (_, _) => ApplyRoundedRegion(p, 14);
-        p.Paint += (_, e) => { e.Graphics.SmoothingMode = SmoothingMode.AntiAlias; using var pen = new Pen(Dark ? Color.FromArgb(39, 54, 76) : Color.FromArgb(226, 233, 243)); e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1); using var bar = new SolidBrush(accent); e.Graphics.FillRectangle(bar, AppLanguage.IsEnglish ? 0 : p.Width - 3, 18, 3, Math.Max(24, p.Height - 36)); };
+        var hot = false;
+        p.MouseEnter += (_, _) => { hot = true; p.Invalidate(); };
+        p.MouseLeave += (_, _) => { hot = false; p.Invalidate(); };
+        p.Paint += (_, e) =>
+        {
+            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+            using var pen = new Pen(hot ? Color.FromArgb(110, accent) : (Dark ? Color.FromArgb(39, 54, 76) : Color.FromArgb(226, 233, 243)));
+            using var outline = RoundedPath(new Rectangle(0, 0, p.Width - 1, p.Height - 1), 14);
+            g.DrawPath(pen, outline);
+            using var bar = new SolidBrush(accent); g.FillRectangle(bar, AppLanguage.IsEnglish ? 0 : p.Width - 3, 18, 3, Math.Max(24, p.Height - 36));
+        };
         p.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); p.RowStyles.Add(new RowStyle(SizeType.AutoSize)); p.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var h = new Label { Text = title, AutoSize = true, Font = new Font("Segoe UI", 16, FontStyle.Bold), ForeColor = MainText, Margin = new Padding(0, 0, 0, 16) };
         var body = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = CardColor, Margin = new Padding(0), RightToLeft = AppLanguage.IsEnglish ? RightToLeft.No : RightToLeft.Yes };
-        p.Controls.Add(h, 0, 0); p.Controls.Add(body, 0, 1); return p;
+        p.Controls.Add(h, 0, 0); p.Controls.Add(body, 0, 1);
+        foreach (Control child in p.Controls) { child.MouseEnter += (_, _) => { hot = true; p.Invalidate(); }; child.MouseLeave += (_, _) => { hot = false; p.Invalidate(); }; }
+        return p;
     }
     private static FlowLayoutPanel CardBody(TableLayoutPanel card) => (FlowLayoutPanel)card.GetControlFromPosition(0, 1)!;
+    internal static GraphicsPath RoundedPath(Rectangle bounds, int radius)
+    {
+        var path = new GraphicsPath();
+        var size = Math.Max(1, radius * 2);
+        path.AddArc(bounds.X, bounds.Y, size, size, 180, 90);
+        path.AddArc(bounds.Right - size, bounds.Y, size, size, 270, 90);
+        path.AddArc(bounds.Right - size, bounds.Bottom - size, size, size, 0, 90);
+        path.AddArc(bounds.X, bounds.Bottom - size, size, size, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
     private static void ApplyRoundedRegion(Control control, int radius)
     {
         if (control.Width < 1 || control.Height < 1) return;
@@ -282,7 +484,7 @@ public sealed class MainForm : Form
     private FlowLayoutPanel ButtonRow() => new() { AutoSize = true, BackColor = CardColor, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0), Padding = new Padding(0) };
     private Button Action(string title, Action action) => MakeButton(title, action, accent, Color.White);
     private Button SecondaryAction(string title, Action action) => MakeButton(title, action, Dark ? Color.FromArgb(38, 52, 73) : Color.FromArgb(234, 240, 248), MainText);
-    private Button MakeButton(string title, Action action, Color fill, Color fore) { var b = new Button { Text = title, AutoSize = true, MinimumSize = new Size(164, 50), Height = 50, FlatStyle = FlatStyle.Flat, BackColor = fill, ForeColor = fore, Font = new Font("Segoe UI", 10.5f, FontStyle.Bold), Cursor = Cursors.Hand, Margin = new Padding(0, 10, 10, 3), Padding = new Padding(16, 0, 16, 0) }; b.FlatAppearance.BorderSize = 0; b.FlatAppearance.MouseOverBackColor = ControlPaint.Light(fill, .1f); b.SizeChanged += (_, _) => ApplyRoundedRegion(b, 9); b.Click += (_, _) => action(); return b; }
+    private Button MakeButton(string title, Action action, Color fill, Color fore) { var b = new Button { Text = title, AutoSize = true, MinimumSize = new Size(164, 50), Height = 50, FlatStyle = FlatStyle.Flat, BackColor = fill, ForeColor = fore, Font = new Font("Segoe UI", 10.5f, FontStyle.Bold), Cursor = Cursors.Hand, Margin = new Padding(0, 10, 10, 3), Padding = new Padding(16, 0, 16, 0) }; b.FlatAppearance.BorderSize = 0; b.FlatAppearance.MouseOverBackColor = ControlPaint.Light(fill, .12f); b.FlatAppearance.MouseDownBackColor = ControlPaint.Dark(fill, .08f); b.SizeChanged += (_, _) => ApplyRoundedRegion(b, 9); b.Click += (_, _) => action(); return b; }
     private Control Metric(string title, Label value, string foot, string glyph)
     {
         var box = new Panel { Dock = DockStyle.Fill, Height = 158, BackColor = CardColor, Margin = new Padding(0, 0, 14, 0), Padding = new Padding(20) };
@@ -313,7 +515,13 @@ public sealed class MainForm : Form
         try
         {
             var checkedEntries = list.CheckedItems.Cast<ListViewItem>().Select(item => item.Tag as ProcessEntry).Where(item => item is not null && item.Id != target.Id).Cast<ProcessEntry>().ToList();
-            if (checkedEntries.Count > 0) CloseProcesses(checkedEntries);
+            if (checkedEntries.Count > 0)
+            {
+                var names = string.Join(Environment.NewLine, checkedEntries.Select(entry => "• " + entry.Label));
+                var confirmClose = string.Format(L("These checked apps will be closed before the session starts:\r\n\r\n{0}\r\n\r\nClose them now? Any unsaved work in them can be lost.", "البرامج المتعلّمة دي هتتقفل قبل ما الجلسة تبدأ:\r\n\r\n{0}\r\n\r\nأقفلها دلوقتي؟ أي شغل مش متحفظ فيها ممكن يضيع."), names);
+                if (MessageBox.Show(confirmClose, "GameLagDoctor", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                CloseProcesses(checkedEntries);
+            }
             performance.EnableBestPerformance();
             var results = performance.Apply(target, preferGpu: true);
             SetStatus(string.Format(L("Performance session active: {0}", "جلسة الأداء شغالة: {0}"), target.Name));
@@ -351,10 +559,10 @@ public sealed class MainForm : Form
                 using var process = Process.GetProcessById(entry.Id);
                 if (process.HasExited || process.MainWindowHandle == IntPtr.Zero) continue;
                 process.CloseMainWindow();
-                if (!process.WaitForExit(1200) && !process.HasExited)
+                if (!process.WaitForExit(4000) && !process.HasExited)
                 {
                     process.Kill(entireProcessTree: true);
-                    if (!process.WaitForExit(2500) && !process.HasExited) failures.Add(entry.Name);
+                    if (!process.WaitForExit(4000) && !process.HasExited) failures.Add(entry.Name);
                 }
             }
             catch (Exception ex) { failures.Add($"{entry.Name}: {ex.Message}"); }
@@ -379,22 +587,73 @@ public sealed class MainForm : Form
     {
         try
         {
-            var configured = Environment.GetEnvironmentVariable("GAME_LAG_DOCTOR_WHATSAPP");
-            var number = new string((configured ?? string.Empty).Where(char.IsDigit).ToArray());
+            var number = WhatsAppNumber.Load();
             if (number.Length < 8)
             {
-                MessageBox.Show(L("WhatsApp contact is not configured. Set the GAME_LAG_DOCTOR_WHATSAPP environment variable to an international number, then restart the app.", "رقم واتساب مش متظبط. ضيف متغير GAME_LAG_DOCTOR_WHATSAPP لرقمك الدولي في إعدادات ويندوز، وبعدها افتح البرنامج تاني."), "GameLagDoctor", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
+                if (MessageBox.Show(L("No WhatsApp number is saved yet. Add one now?", "مفيش رقم واتساب محفوظ لحد دلوقتي. تحب تضيفه دلوقتي؟"), "GameLagDoctor", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                number = PromptForWhatsAppNumber();
+                if (number.Length < 8) return;
+                WhatsAppNumber.Save(number);
             }
             Process.Start(new ProcessStartInfo($"https://wa.me/{number}") { UseShellExecute = true });
         }
         catch (Exception ex) { Error(ex.Message); }
     }
+    private string PromptForWhatsAppNumber()
+    {
+        using var dialog = new Form { Text = L("WhatsApp number", "رقم واتساب"), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, ClientSize = new Size(470, 178), BackColor = Dark ? bg : lightBg, ForeColor = MainText, RightToLeft = AppLanguage.IsEnglish ? RightToLeft.No : RightToLeft.Yes };
+        var hint = new Label { Text = L("Enter the number with its country code, for example 201012345678. You only do this once.", "اكتب الرقم مع كود الدولة، مثال 201012345678. هتعملها مرة واحدة بس."), Bounds = new Rectangle(22, 18, 426, 44), ForeColor = SecondaryText };
+        var input = new TextBox { Bounds = new Rectangle(22, 64, 426, 30), Font = new Font("Segoe UI", 11.5f), Text = WhatsAppNumber.Load() };
+        var ok = new Button { Text = L("Save", "حفظ"), DialogResult = DialogResult.OK, Bounds = new Rectangle(272, 116, 176, 42), FlatStyle = FlatStyle.Flat, BackColor = accent, ForeColor = Color.White, Font = new Font("Segoe UI", 10.5f, FontStyle.Bold) };
+        var cancel = new Button { Text = L("Cancel", "إلغاء"), DialogResult = DialogResult.Cancel, Bounds = new Rectangle(88, 116, 176, 42), FlatStyle = FlatStyle.Flat, BackColor = Dark ? Color.FromArgb(38, 52, 73) : Color.FromArgb(234, 240, 248), ForeColor = MainText, Font = new Font("Segoe UI", 10.5f) };
+        ok.FlatAppearance.BorderSize = 0; cancel.FlatAppearance.BorderSize = 0;
+        dialog.Controls.AddRange(new Control[] { hint, input, ok, cancel });
+        dialog.AcceptButton = ok; dialog.CancelButton = cancel;
+        return dialog.ShowDialog(this) == DialogResult.OK ? new string(input.Text.Where(char.IsDigit).ToArray()) : string.Empty;
+    }
     private void PaintWhatsApp(Control control, Graphics g)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        const int d = 32; var textWidth = TextRenderer.MeasureText("bisho_cs", control.Font).Width; var x = Math.Min(control.ClientSize.Width - d - 12, control.ClientSize.Width / 2 + textWidth / 2 + 9); var y = (control.ClientSize.Height - d) / 2;
-        if (WhatsAppLogo.Value is { } logo) g.DrawImage(logo, new Rectangle(x, y, d, d));
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        const string label = "bisho_cs";
+        const int iconSize = 28;
+        const int gap = 12;
+        var flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.Left;
+        var textSize = TextRenderer.MeasureText(g, label, control.Font, Size.Empty, flags);
+        var total = textSize.Width + gap + iconSize;
+        var left = Math.Max(14, (control.ClientSize.Width - total) / 2);
+        var centerY = control.ClientSize.Height / 2;
+        TextRenderer.DrawText(g, label, control.Font, new Rectangle(left, 0, textSize.Width + 12, control.ClientSize.Height), control.ForeColor, flags);
+        var box = new Rectangle(left + textSize.Width + gap, centerY - iconSize / 2, iconSize, iconSize);
+        using (var badge = new SolidBrush(control.ForeColor)) g.FillEllipse(badge, box);
+        if (WhatsAppLogo.Value is { } logo)
+        {
+            var tint = control.BackColor;
+            var matrix = new System.Drawing.Imaging.ColorMatrix(new[]
+            {
+                new float[] { 0, 0, 0, 0, 0 },
+                new float[] { 0, 0, 0, 0, 0 },
+                new float[] { 0, 0, 0, 0, 0 },
+                new float[] { 0, 0, 0, 1, 0 },
+                new float[] { tint.R / 255f, tint.G / 255f, tint.B / 255f, 0, 1 }
+            });
+            using var attributes = new System.Drawing.Imaging.ImageAttributes();
+            attributes.SetColorMatrix(matrix);
+            attributes.SetWrapMode(System.Drawing.Drawing2D.WrapMode.TileFlipXY);
+            var inset = Rectangle.Inflate(box, -3, -3);
+            g.DrawImage(logo, inset, 0, 0, logo.Width, logo.Height, GraphicsUnit.Pixel, attributes);
+        }
+        else { using var pen = new Pen(control.BackColor, 1.8f); g.DrawEllipse(pen, Rectangle.Inflate(box, -3, -3)); }
+    }
+    private static Icon? LoadAppIcon()
+    {
+        try
+        {
+            using var stream = typeof(MainForm).Assembly.GetManifestResourceStream("GameLagDoctor.app.ico");
+            return stream is null ? null : new Icon(stream);
+        }
+        catch { return null; }
     }
     private static Image? LoadWhatsAppLogo()
     {
@@ -409,11 +668,162 @@ public sealed class MainForm : Form
 
 internal sealed record ProcessEntry(int Id, string Name, string? Path, double MemoryMb) { public string Label => $"{Name}  (PID {Id})"; }
 
+internal static class WhatsAppNumber
+{
+    private const string KeyPath = @"Software\GameLagDoctor";
+    private const string ValueName = "WhatsApp";
+    public static string Load()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(KeyPath);
+            var saved = key?.GetValue(ValueName)?.ToString();
+            if (!string.IsNullOrWhiteSpace(saved)) return Digits(saved!);
+        }
+        catch { }
+        return Digits(Environment.GetEnvironmentVariable("GAME_LAG_DOCTOR_WHATSAPP") ?? string.Empty);
+    }
+    public static void Save(string number)
+    {
+        try { using var key = Registry.CurrentUser.CreateSubKey(KeyPath); key?.SetValue(ValueName, Digits(number), RegistryValueKind.String); } catch { }
+    }
+    private static string Digits(string value) => new(value.Where(char.IsDigit).ToArray());
+}
+
+internal sealed class BufferedPanel : Panel
+{
+    public BufferedPanel() { DoubleBuffered = true; }
+}
+
+internal enum NavGlyph { Home, Device, Diagnostics, Boost, Security }
+
+internal sealed class NavButton : Control
+{
+    public NavGlyph Icon;
+    public bool Active;
+    public Color Accent = Color.FromArgb(74, 155, 255);
+    public Color IdleText = Color.FromArgb(158, 174, 198);
+    public Color ActiveText = Color.FromArgb(241, 246, 255);
+    public Color BaseBack = Color.FromArgb(14, 22, 38);
+    public Color HoverBack = Color.FromArgb(21, 31, 49);
+    public bool BarOnRight;
+    public float Phase;
+    private float hover;
+    private bool inside;
+
+    public NavButton()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        BackColor = BaseBack;
+    }
+
+    public void Tick(float phase)
+    {
+        Phase = phase;
+        var target = inside ? 1f : 0f;
+        var moving = Math.Abs(hover - target) > 0.02f;
+        if (moving) { hover += (target - hover) * 0.28f; if (Math.Abs(hover - target) <= 0.02f) hover = target; }
+        if (moving || Active) Invalidate();
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { inside = true; base.OnMouseEnter(e); Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { inside = false; base.OnMouseLeave(e); Invalidate(); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+        var back = NavButton.Blend(BaseBack, HoverBack, Active ? Math.Max(hover, 0.55f) : hover);
+        using (var path = MainForm.RoundedPath(new Rectangle(0, 0, Width - 1, Height - 1), 10)) using (var brush = new SolidBrush(back)) g.FillPath(brush, path);
+        var barAlpha = Active ? 255 : (int)(110 * hover);
+        if (barAlpha > 0) { using var brush = new SolidBrush(Color.FromArgb(barAlpha, Accent)); g.FillRectangle(brush, BarOnRight ? Width - 4 : 0, 9, 4, Height - 18); }
+        var iconColor = NavButton.Blend(IdleText, Accent, Active ? 1f : hover);
+        var iconBox = new RectangleF(BarOnRight ? Width - 48 : 18, (Height - 22) / 2f, 22, 22);
+        NavIcons.Draw(g, Icon, iconBox, iconColor, 1f + 0.12f * (Active ? 1f : hover));
+        var textColor = NavButton.Blend(IdleText, ActiveText, Active ? 1f : hover);
+        var textRect = BarOnRight ? new Rectangle(10, 0, Width - 58, Height) : new Rectangle(50, 0, Width - 58, Height);
+        var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | (BarOnRight ? TextFormatFlags.Right : TextFormatFlags.Left);
+        TextRenderer.DrawText(g, Text, Font, textRect, textColor, flags);
+        if (Active)
+        {
+            var radius = 3.2f + 1.1f * (float)Math.Sin(Phase);
+            var cx = BarOnRight ? 12f : Width - 14f;
+            using var dot = new SolidBrush(Color.FromArgb(200, Accent));
+            g.FillEllipse(dot, cx - radius, Height / 2f - radius, radius * 2, radius * 2);
+        }
+    }
+
+    internal static Color Blend(Color from, Color to, float amount)
+    {
+        var t = Math.Clamp(amount, 0f, 1f);
+        return Color.FromArgb((int)(from.A + (to.A - from.A) * t), (int)(from.R + (to.R - from.R) * t), (int)(from.G + (to.G - from.G) * t), (int)(from.B + (to.B - from.B) * t));
+    }
+}
+
+internal static class NavIcons
+{
+    public static void Draw(Graphics g, NavGlyph glyph, RectangleF box, Color color, float scale)
+    {
+        var state = g.Save();
+        var size = Math.Min(box.Width, box.Height) * Math.Clamp(scale, 0.7f, 1.4f);
+        var cx = box.X + box.Width / 2f; var cy = box.Y + box.Height / 2f;
+        g.TranslateTransform(cx - size / 2f, cy - size / 2f);
+        g.ScaleTransform(size / 24f, size / 24f);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using var pen = new Pen(color, 2.1f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        using var path = new GraphicsPath();
+        switch (glyph)
+        {
+            case NavGlyph.Home:
+                path.AddLine(3.5f, 11f, 12f, 3.5f); path.AddLine(12f, 3.5f, 20.5f, 11f);
+                path.AddLine(6f, 10.5f, 6f, 20f); path.AddLine(6f, 20f, 18f, 20f); path.AddLine(18f, 20f, 18f, 10.5f);
+                g.DrawPath(pen, path);
+                break;
+            case NavGlyph.Device:
+                using (var screen = MainForm.RoundedPath(new Rectangle(3, 4, 18, 12), 2)) g.DrawPath(pen, screen);
+                g.DrawLine(pen, 12f, 16f, 12f, 20f); g.DrawLine(pen, 8f, 20.5f, 16f, 20.5f);
+                break;
+            case NavGlyph.Diagnostics:
+                path.AddLine(2.5f, 13f, 6.5f, 13f); path.AddLine(6.5f, 13f, 9.5f, 6f); path.AddLine(9.5f, 6f, 13f, 18.5f);
+                path.AddLine(13f, 18.5f, 16f, 11f); path.AddLine(16f, 11f, 21.5f, 11f);
+                g.DrawPath(pen, path);
+                break;
+            case NavGlyph.Boost:
+                path.AddLine(13.5f, 2.5f, 6f, 13.5f); path.AddLine(6f, 13.5f, 11.5f, 13.5f);
+                path.AddLine(11.5f, 13.5f, 9.5f, 21.5f); path.AddLine(9.5f, 21.5f, 18f, 10.5f);
+                path.AddLine(18f, 10.5f, 12.5f, 10.5f); path.AddLine(12.5f, 10.5f, 13.5f, 2.5f);
+                path.CloseFigure(); g.DrawPath(pen, path);
+                break;
+            case NavGlyph.Security:
+                path.AddLine(12f, 3f, 19.5f, 6f); path.AddLine(19.5f, 6f, 19.5f, 12.5f);
+                path.AddBezier(19.5f, 12.5f, 19.5f, 17f, 16f, 20f, 12f, 21.5f);
+                path.AddBezier(12f, 21.5f, 8f, 20f, 4.5f, 17f, 4.5f, 12.5f);
+                path.AddLine(4.5f, 12.5f, 4.5f, 6f); path.AddLine(4.5f, 6f, 12f, 3f);
+                g.DrawPath(pen, path);
+                break;
+        }
+        g.Restore(state);
+    }
+}
+
 internal static class AppTheme
 {
-    public static bool IsDark { get; private set; } = true;
-    public static void Load() { try { using var k = Registry.CurrentUser.OpenSubKey(@"Software\GameLagDoctor"); IsDark = k?.GetValue("Theme")?.ToString() != "light"; } catch { IsDark = true; } }
-    public static void Toggle() { IsDark = !IsDark; try { using var k = Registry.CurrentUser.CreateSubKey(@"Software\GameLagDoctor"); k?.SetValue("Theme", IsDark ? "dark" : "light", RegistryValueKind.String); } catch { } }
+    public enum ThemeMode { Dark, Light, Comfort }
+    public static ThemeMode Mode { get; private set; } = ThemeMode.Dark;
+    public static bool IsDark => Mode != ThemeMode.Light;
+    public static void Load()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\GameLagDoctor");
+            Mode = key?.GetValue("Theme")?.ToString() switch { "light" => ThemeMode.Light, "comfort" => ThemeMode.Comfort, _ => ThemeMode.Dark };
+        }
+        catch { Mode = ThemeMode.Dark; }
+    }
+    public static void Cycle()
+    {
+        Mode = Mode switch { ThemeMode.Dark => ThemeMode.Light, ThemeMode.Light => ThemeMode.Comfort, _ => ThemeMode.Dark };
+        try { using var key = Registry.CurrentUser.CreateSubKey(@"Software\GameLagDoctor"); key?.SetValue("Theme", Mode switch { ThemeMode.Light => "light", ThemeMode.Comfort => "comfort", _ => "dark" }, RegistryValueKind.String); } catch { }
+    }
 }
 
 internal sealed class BrandPanel : Control
@@ -444,6 +854,11 @@ internal sealed class WindowsPerformanceService
         public long? TargetStartedUtcTicks { get; set; }
         public Dictionary<int, ProcessSnapshot> Processes { get; set; } = new();
         public Dictionary<string, RegistrySnapshot> Gpu { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        public bool CoreLimitCaptured { get; set; }
+        public string? CoreLimitValue { get; set; }
+        public bool CpuTuningCaptured { get; set; }
+        public string? CoreParkingValue { get; set; }
+        public string? BoostModeValue { get; set; }
     }
     private sealed class ProcessSnapshot { public long StartedUtcTicks { get; set; } public ProcessPriorityClass Priority { get; set; } }
     private sealed class RegistrySnapshot { public bool HadValue { get; set; } public string? Value { get; set; } }
@@ -493,6 +908,107 @@ internal sealed class WindowsPerformanceService
     }
     private bool RestoreAndReport() { Restore(); return true; }
 
+    public static string? ReadBootValue(string name)
+    {
+        try
+        {
+            var result = SystemInspector.RunCapture("bcdedit.exe", "/enum {current}", 15000);
+            foreach (var line in result.Output.Split('\n'))
+            {
+                var trimmed = line.Trim();
+                if (!trimmed.StartsWith(name, StringComparison.OrdinalIgnoreCase)) continue;
+                var rest = trimmed[name.Length..].Trim();
+                return rest.Length == 0 ? null : rest;
+            }
+        }
+        catch { }
+        return null;
+    }
+    public static int? CurrentCoreLimit()
+    {
+        var raw = ReadBootValue("numproc");
+        return int.TryParse(raw, out var cores) && cores > 0 ? cores : null;
+    }
+    public void SetCoreLimit(int? cores)
+    {
+        if (!snapshot.CoreLimitCaptured)
+        {
+            snapshot.CoreLimitValue = ReadBootValue("numproc");
+            snapshot.CoreLimitCaptured = true;
+            SaveSnapshot();
+        }
+        var args = cores is int wanted ? $"/set {{current}} numproc {wanted}" : "/deletevalue {current} numproc";
+        var result = SystemInspector.RunCapture("bcdedit.exe", args, 15000);
+        if (result.ExitCode == 0) return;
+        if (cores is null && IsMissingEntry(result.Output)) return;
+        throw new InvalidOperationException(result.Output.Trim());
+    }
+    private static bool IsMissingEntry(string output) =>
+        output.Contains("not found", StringComparison.OrdinalIgnoreCase)
+        || output.Contains("Element not found", StringComparison.OrdinalIgnoreCase)
+        || output.Contains("لم يتم العثور", StringComparison.Ordinal)
+        || output.Contains("العثور", StringComparison.Ordinal);
+    private void RestoreCoreLimit()
+    {
+        if (!snapshot.CoreLimitCaptured) return;
+        try
+        {
+            var args = string.IsNullOrWhiteSpace(snapshot.CoreLimitValue) ? "/deletevalue {current} numproc" : $"/set {{current}} numproc {snapshot.CoreLimitValue}";
+            SystemInspector.RunCapture("bcdedit.exe", args, 15000);
+        }
+        catch { }
+        snapshot.CoreLimitCaptured = false; snapshot.CoreLimitValue = null; SaveSnapshot();
+    }
+    public bool CoreLimitExists() => !string.IsNullOrWhiteSpace(ReadBootValue("numproc"));
+    public void ApplyCpuScheduling()
+    {
+        if (!snapshot.CpuTuningCaptured)
+        {
+            snapshot.CoreParkingValue = ReadPowerValue("CPMINCORES");
+            snapshot.BoostModeValue = ReadPowerValue("PERFBOOSTMODE");
+            snapshot.CpuTuningCaptured = true;
+            SaveSnapshot();
+        }
+        RunPower("/SETACVALUEINDEX SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 100");
+        RunPower("/SETACVALUEINDEX SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE 2");
+        RunPower("/SETACTIVE SCHEME_CURRENT");
+    }
+    public void RestoreCpuSchedulingNow() => RestoreCpuScheduling();
+    private void RestoreCpuScheduling()
+    {
+        if (!snapshot.CpuTuningCaptured) return;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(snapshot.CoreParkingValue)) RunPower($"/SETACVALUEINDEX SCHEME_CURRENT SUB_PROCESSOR CPMINCORES {ToIndex(snapshot.CoreParkingValue!)}");
+            if (!string.IsNullOrWhiteSpace(snapshot.BoostModeValue)) RunPower($"/SETACVALUEINDEX SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE {ToIndex(snapshot.BoostModeValue!)}");
+            RunPower("/SETACTIVE SCHEME_CURRENT");
+        }
+        catch { }
+        snapshot.CpuTuningCaptured = false; snapshot.CoreParkingValue = null; snapshot.BoostModeValue = null; SaveSnapshot();
+    }
+    private static string ToIndex(string raw)
+    {
+        var value = raw.Trim();
+        if (value.StartsWith("0x", StringComparison.OrdinalIgnoreCase) && int.TryParse(value[2..], System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var hex)) return hex.ToString();
+        return int.TryParse(value, out var plain) ? plain.ToString() : "0";
+    }
+    private static string? ReadPowerValue(string setting)
+    {
+        try
+        {
+            var result = SystemInspector.RunCapture("powercfg.exe", $"/query SCHEME_CURRENT SUB_PROCESSOR {setting}", 8000);
+            foreach (var line in result.Output.Split('\n'))
+            {
+                var trimmed = line.Trim();
+                if (!trimmed.StartsWith("Current AC Power Setting Index", StringComparison.OrdinalIgnoreCase)) continue;
+                var colon = trimmed.IndexOf(':');
+                return colon >= 0 ? trimmed[(colon + 1)..].Trim() : null;
+            }
+        }
+        catch { }
+        return null;
+    }
+
     public List<(string En, string Ar)> Apply(ProcessEntry entry, bool preferGpu = true)
     {
         var result = new List<(string, string)>();
@@ -535,8 +1051,10 @@ internal sealed class WindowsPerformanceService
             catch { /* Retain failed restorations for retry at next launch. */ }
         }
         try { RestorePowerPlan(); } catch { }
+        try { RestoreCpuScheduling(); } catch { }
+        try { RestoreCoreLimit(); } catch { }
         snapshot.TargetProcessId = null; snapshot.TargetStartedUtcTicks = null;
-        if (snapshot.PowerScheme == null && snapshot.Processes.Count == 0 && snapshot.Gpu.Count == 0) try { ClearSnapshot(); } catch { }
+        if (snapshot.PowerScheme == null && snapshot.Processes.Count == 0 && snapshot.Gpu.Count == 0 && !snapshot.CoreLimitCaptured && !snapshot.CpuTuningCaptured) try { ClearSnapshot(); } catch { }
     }
     private static string CurrentScheme()
     {

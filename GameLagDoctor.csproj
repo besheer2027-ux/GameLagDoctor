@@ -10,7 +10,7 @@
     <AssemblyName>GameLagDoctor</AssemblyName>
     <RootNamespace>GameLagDoctor</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon></ApplicationIcon>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <Version>1.3.0</Version>
     <Company>bisho_cs</Company>
     <Product>GameLagDoctor</Product>
@@ -18,5 +18,6 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="whatsapp-logo.png" LogicalName="GameLagDoctor.whatsapp-logo.png" />
+    <EmbeddedResource Include="app.ico" LogicalName="GameLagDoctor.app.ico" />
   </ItemGroup>
 </Project>

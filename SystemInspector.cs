@@ -252,6 +252,280 @@ internal static class SystemInspector
         catch (Exception ex) { sb.AppendLine("تعذر أخذ عينة العمليات: " + ex.Message); }
         return sb.ToString();
     }
+    public static string ScanSecurity(IProgress<string>? progress = null)
+    {
+        var critical = new List<string>();
+        var warnings = new List<string>();
+        var good = new List<string>();
+        var details = new StringBuilder();
+
+        progress?.Report(AppLanguage.T("Checking Microsoft Defender", "بيفحص Microsoft Defender"));
+        details.AppendLine(AppLanguage.T("Microsoft Defender", "Microsoft Defender"));
+        try
+        {
+            var script = "try { $s=Get-MpComputerStatus; Write-Output ('AM=' + $s.AntivirusEnabled + ';RT=' + $s.RealTimeProtectionEnabled + ';Age=' + $s.AntivirusSignatureAge) } catch { Write-Output 'UNAVAILABLE' }";
+            var result = RunCapture("powershell.exe", "-NoProfile -NonInteractive -Command \"" + script + "\"", 30000);
+            if (result.Output.Contains("UNAVAILABLE") || !result.Output.Contains("AM="))
+                details.AppendLine("• " + AppLanguage.T("Defender status could not be read. It may be replaced by another antivirus.", "مش قادر أقرأ حالة Defender. ممكن يكون فيه برنامج مكافحة تاني شغال مكانه."));
+            else
+            {
+                var antivirus = ExtractToken(result.Output, "AM=").Equals("True", StringComparison.OrdinalIgnoreCase);
+                var realtime = ExtractToken(result.Output, "RT=").Equals("True", StringComparison.OrdinalIgnoreCase);
+                var ageText = ExtractToken(result.Output, "Age=");
+                var age = int.TryParse(ageText, out var days) ? days : -1;
+                details.AppendLine("• " + string.Format(AppLanguage.T("Antivirus {0} · Real-time protection {1} · signatures {2} day(s) old", "مكافحة الفيروسات {0} · الحماية الفورية {1} · التعريفات عمرها {2} يوم"), antivirus ? AppLanguage.T("on", "شغالة") : AppLanguage.T("off", "مقفولة"), realtime ? AppLanguage.T("on", "شغالة") : AppLanguage.T("off", "مقفولة"), age));
+                if (!antivirus) critical.Add(AppLanguage.T("Microsoft Defender antivirus is off. Turn it back on from Windows Security.", "مكافحة الفيروسات في Microsoft Defender مقفولة. شغّلها تاني من أمان ويندوز."));
+                else if (!realtime) warnings.Add(AppLanguage.T("Real-time protection is off, so new threats are not blocked as they arrive.", "الحماية الفورية مقفولة، يعني التهديدات الجديدة مش بتتمنع وقت وصولها."));
+                else if (age > 3) warnings.Add(string.Format(AppLanguage.T("Defender signatures are {0} days old. Open Windows Security and check for updates.", "تعريفات Defender عمرها {0} يوم. افتح أمان ويندوز وحدّثها."), age));
+                else good.Add(AppLanguage.T("Defender is on with current signatures", "Defender شغال وتعريفاته حديثة"));
+            }
+        }
+        catch (Exception ex) { details.AppendLine("• " + ex.Message); }
+
+        progress?.Report(AppLanguage.T("Checking the firewall", "بيفحص الجدار الناري"));
+        details.AppendLine(); details.AppendLine(AppLanguage.T("Windows Firewall", "جدار ويندوز الناري"));
+        try
+        {
+            var script = "try { Get-NetFirewallProfile | ForEach-Object { Write-Output ($_.Name + '=' + $_.Enabled) } } catch { Write-Output 'UNAVAILABLE' }";
+            var result = RunCapture("powershell.exe", "-NoProfile -NonInteractive -Command \"" + script + "\"", 30000);
+            var off = 0; var seen = 0;
+            foreach (var line in result.Output.Split('\n'))
+            {
+                var trimmed = line.Trim();
+                if (!trimmed.Contains('=')) continue;
+                seen++;
+                if (trimmed.EndsWith("False", StringComparison.OrdinalIgnoreCase)) { off++; details.AppendLine("• " + trimmed); }
+            }
+            if (seen == 0) details.AppendLine("• " + AppLanguage.T("Firewall state could not be read.", "مش قادر أقرأ حالة الجدار الناري."));
+            else if (off > 0) critical.Add(string.Format(AppLanguage.T("{0} firewall profile(s) are turned off. Turn them back on from Windows Security.", "{0} من إعدادات الجدار الناري مقفولة. شغّلها من أمان ويندوز."), off));
+            else good.Add(AppLanguage.T("Firewall is on for every profile", "الجدار الناري شغال على كل الإعدادات"));
+        }
+        catch (Exception ex) { details.AppendLine("• " + ex.Message); }
+
+        progress?.Report(AppLanguage.T("Checking Windows Update", "بيفحص ويندوز أبديت"));
+        details.AppendLine(); details.AppendLine(AppLanguage.T("Windows Update", "ويندوز أبديت"));
+        try
+        {
+            var service = QueryWmi("SELECT State,StartMode FROM Win32_Service WHERE Name='wuauserv'", "State", "StartMode").FirstOrDefault();
+            if (service is null) details.AppendLine("• " + AppLanguage.T("The Windows Update service was not found.", "خدمة ويندوز أبديت مش موجودة."));
+            else
+            {
+                var state = service.GetValueOrDefault("State", "?");
+                var mode = service.GetValueOrDefault("StartMode", "?");
+                details.AppendLine($"• {state} · {mode}");
+                if (mode.Equals("Disabled", StringComparison.OrdinalIgnoreCase)) warnings.Add(AppLanguage.T("The Windows Update service is disabled, so security fixes will not arrive. Set it back to Manual or Automatic.", "خدمة ويندوز أبديت متقفلة، يعني تحديثات الأمان مش هتوصل. رجّعها Manual أو Automatic."));
+                else if (state.Equals("Stopped", StringComparison.OrdinalIgnoreCase)) warnings.Add(AppLanguage.T("The Windows Update service is stopped. Start it so updates install.", "خدمة ويندوز أبديت واقفة. شغّلها عشان التحديثات تتنزّل."));
+                else good.Add(AppLanguage.T("Windows Update service is running", "خدمة ويندوز أبديت شغالة"));
+            }
+        }
+        catch { details.AppendLine("• " + AppLanguage.T("Could not read the update service.", "مش قادر أقرأ خدمة التحديثات.")); }
+
+        progress?.Report(AppLanguage.T("Reading recent system errors", "بيقرأ أخطاء النظام الأخيرة"));
+        details.AppendLine(); details.AppendLine(AppLanguage.T("Recent system errors (last 7 days)", "أخطاء النظام آخر 7 أيام"));
+        try
+        {
+            var query = "*[System[(Level=1 or Level=2) and TimeCreated[timediff(@SystemTime) <= 604800000]]]";
+            var result = RunCapture("wevtutil.exe", "qe System /q:\"" + query + "\" /c:12 /rd:true /f:text", 25000);
+            var count = 0; var index = 0;
+            while ((index = result.Output.IndexOf("Event[", index, StringComparison.Ordinal)) >= 0) { count++; index += 6; }
+            details.AppendLine("• " + string.Format(AppLanguage.T("{0} event(s)", "{0} حدث"), count));
+            if (count > 0) warnings.Add(string.Format(AppLanguage.T("{0} critical or error events in the system log this week. Open Event Viewer, Windows Logs, System, to see the source.", "{0} حدث خطأ في سجل النظام الأسبوع ده. افتح Event Viewer واختار Windows Logs ثم System عشان تعرف المصدر."), count));
+            else good.Add(AppLanguage.T("No critical system errors this week", "مفيش أخطاء نظام حرجة الأسبوع ده"));
+        }
+        catch { details.AppendLine("• " + AppLanguage.T("Could not read the system log.", "مش قادر أقرأ سجل النظام.")); }
+
+        progress?.Report(AppLanguage.T("Checking network adapters", "بيفحص كروت الشبكة"));
+        details.AppendLine(); details.AppendLine(AppLanguage.T("Network", "الشبكة"));
+        try
+        {
+            var adapters = QueryWmi("SELECT Description,NetConnectionStatus FROM Win32_NetworkAdapter WHERE NetEnabled=TRUE", "Description", "NetConnectionStatus");
+            var connected = adapters.Count(item => item.GetValueOrDefault("NetConnectionStatus", "0") == "2");
+            details.AppendLine("• " + string.Format(AppLanguage.T("{0} adapter(s) enabled, {1} connected", "{0} كارت شبكة مفعّل، {1} متصل"), adapters.Count, connected));
+            if (adapters.Count > 0 && connected == 0) warnings.Add(AppLanguage.T("No network adapter is connected right now.", "مفيش كارت شبكة متصل دلوقتي."));
+            else good.Add(AppLanguage.T("A network adapter is connected", "فيه كارت شبكة متصل"));
+        }
+        catch { details.AppendLine("• " + AppLanguage.T("Could not read network adapters.", "مش قادر أقرأ كروت الشبكة.")); }
+
+        var sb = new StringBuilder();
+        if (critical.Count > 0)
+        {
+            sb.AppendLine(string.Format(AppLanguage.T("⚠ Needs fixing ({0})", "⚠ لازم يتحل ({0})"), critical.Count));
+            sb.AppendLine(new string('─', 40));
+            for (var i = 0; i < critical.Count; i++) sb.AppendLine($"{i + 1}. {critical[i]}");
+            sb.AppendLine();
+        }
+        if (warnings.Count > 0)
+        {
+            sb.AppendLine(string.Format(AppLanguage.T("• Worth improving ({0})", "• محتاج تحسين ({0})"), warnings.Count));
+            sb.AppendLine(new string('─', 40));
+            for (var i = 0; i < warnings.Count; i++) sb.AppendLine($"{i + 1}. {warnings[i]}");
+            sb.AppendLine();
+        }
+        if (critical.Count == 0 && warnings.Count == 0) { sb.AppendLine(AppLanguage.T("✓ Nothing needs your attention right now.", "✓ مفيش حاجة محتاجة انتباهك دلوقتي.")); sb.AppendLine(); }
+        if (good.Count > 0)
+        {
+            sb.AppendLine(AppLanguage.T("✓ Fine", "✓ تمام"));
+            sb.AppendLine(new string('─', 40));
+            foreach (var item in good) sb.AppendLine("• " + item);
+            sb.AppendLine();
+        }
+        sb.AppendLine(AppLanguage.T("Details", "التفاصيل"));
+        sb.AppendLine(new string('═', 40));
+        sb.Append(details);
+        return sb.ToString();
+    }
+
+    private static string ExtractToken(string text, string key)
+    {
+        var start = text.IndexOf(key, StringComparison.OrdinalIgnoreCase);
+        if (start < 0) return string.Empty;
+        start += key.Length;
+        var end = start;
+        while (end < text.Length && char.IsLetterOrDigit(text[end])) end++;
+        return text[start..end];
+    }
+
+    public static string ScanQuick(IProgress<string>? progress = null)
+    {
+        var critical = new List<string>();
+        var warnings = new List<string>();
+        var good = new List<string>();
+        var details = new StringBuilder();
+
+        progress?.Report(AppLanguage.T("Reading memory", "بيقرأ الرام"));
+        var memory = new MemoryStatus(); GlobalMemoryStatusEx(memory);
+        var ramGb = memory.TotalPhys / 1073741824.0;
+        var ramUsedGb = (memory.TotalPhys - memory.AvailPhys) / 1073741824.0;
+        var ramPct = memory.TotalPhys > 0 ? 100.0 * ramUsedGb / ramGb : 0;
+        details.AppendLine(AppLanguage.T("Memory", "الرام"));
+        details.AppendLine("• " + string.Format(AppLanguage.T("{0:0.0} GB installed, {1:0.0} GB in use ({2:0}%), {3:0.0} GB free", "{0:0.0} جيجا مركّبة، {1:0.0} جيجا مستخدمة ({2:0}%)، {3:0.0} جيجا فاضية"), ramGb, ramUsedGb, ramPct, memory.AvailPhys / 1073741824.0));
+        if (ramPct >= 90)
+            critical.Add(string.Format(AppLanguage.T("Memory is {0:0}% full right now, with only {1:0.0} GB free. Close the apps you are not using; if this happens often, the machine needs more RAM.", "الرام مليانة {0:0}% دلوقتي، وفاضي {1:0.0} جيجا بس. اقفل البرامج اللي مش بتستخدمها، ولو ده بيحصل كتير يبقى الجهاز محتاج رام أكتر."), ramPct, memory.AvailPhys / 1073741824.0));
+        else if (ramPct >= 75 || (ramGb <= 8.5 && ramPct >= 60))
+            warnings.Add(string.Format(AppLanguage.T("Memory is at {0:0}%. The machine has {1:0.0} GB, and going to 16 GB is the single upgrade that helps games and open browser tabs the most.", "الرام على {0:0}%. الجهاز فيه {1:0.0} جيجا، والزيادة لـ 16 جيجا هي أكبر حاجة هتفرق مع الألعاب والتابات المفتوحة."), ramPct, ramGb));
+        else
+            good.Add(string.Format(AppLanguage.T("Memory: {0:0.0} GB, {1:0}% used", "الرام: {0:0.0} جيجا، {1:0}% مستخدمة"), ramGb, ramPct));
+
+        progress?.Report(AppLanguage.T("Checking drives", "بيفحص الأقراص"));
+        details.AppendLine(); details.AppendLine(AppLanguage.T("Storage", "التخزين"));
+        try
+        {
+            foreach (var drive in DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady))
+            {
+                var totalGb = drive.TotalSize / 1073741824.0;
+                var freeGb = drive.AvailableFreeSpace / 1073741824.0;
+                var pct = totalGb > 0 ? 100.0 * freeGb / totalGb : 0;
+                details.AppendLine("• " + drive.Name + " " + string.Format(AppLanguage.T("{0:0} GB total, {1:0.0} GB free ({2:0.0}%)", "{0:0} جيجا إجمالي، {1:0.0} جيجا فاضي ({2:0.0}%)"), totalGb, freeGb, pct));
+                if (pct < 5 || freeGb < 10)
+                    critical.Add(string.Format(AppLanguage.T("Drive {0} has {1:0.0} GB free ({2:0.0}%). Windows and games need working room. Delete temporary files and move large files off it, and if it stays this full the drive needs replacing with a bigger one.", "القرص {0} فاضل فيه {1:0.0} جيجا بس ({2:0.0}%). ويندوز والألعاب محتاجين مساحة يشتغلوا فيها. امسح الملفات المؤقتة وانقل الملفات الكبيرة، ولو فضل كده يبقى محتاج قرص أكبر."), drive.Name, freeGb, pct));
+                else if (pct < 12)
+                    warnings.Add(string.Format(AppLanguage.T("Drive {0} is {1:0.0}% free. Clearing temporary files now saves a problem later.", "القرص {0} فاضل فيه {1:0.0}% بس. امسح الملفات المؤقتة دلوقتي بدل ما تحتاج بعدين."), drive.Name, pct));
+                else
+                    good.Add(string.Format(AppLanguage.T("{0} has {1:0} GB free", "{0} فاضل فيه {1:0} جيجا"), drive.Name, freeGb));
+            }
+        }
+        catch (Exception ex) { details.AppendLine("• " + ex.Message); }
+
+        progress?.Report(AppLanguage.T("Checking running apps", "بيشوف البرامج الشغالة"));
+        details.AppendLine(); details.AppendLine(AppLanguage.T("Heaviest running apps", "أكبر البرامج استهلاكًا"));
+        try
+        {
+            var running = GetRunningUserProcesses();
+            foreach (var item in running.Take(5)) details.AppendLine($"• {item.Name} — {item.MemoryMb:0} MB");
+            var heavy = running.FirstOrDefault(item => item.MemoryMb >= 1200);
+            if (heavy is not null)
+                warnings.Add(string.Format(AppLanguage.T("{0} is holding {1:0} MB of memory. Close it before playing if you do not need it.", "{0} ماسك {1:0} ميجا رام. اقفله قبل ما تلعب لو مش محتاجه."), heavy.Name, heavy.MemoryMb));
+            else
+                good.Add(AppLanguage.T("No single app is hogging memory", "مفيش برنامج لوحده بياكل الرام"));
+        }
+        catch { details.AppendLine("• " + AppLanguage.T("Could not read running apps.", "مش قادر أقرأ البرامج الشغالة.")); }
+
+        progress?.Report(AppLanguage.T("Checking device status", "بيفحص حالة الأجهزة"));
+        details.AppendLine(); details.AppendLine(AppLanguage.T("Devices", "الأجهزة"));
+        try
+        {
+            var devices = QueryWmi("SELECT Name,ConfigManagerErrorCode FROM Win32_PnPEntity WHERE ConfigManagerErrorCode <> 0", "Name", "ConfigManagerErrorCode");
+            var broken = devices.Where(d => d.GetValueOrDefault("ConfigManagerErrorCode", "0") != "22").ToList();
+            foreach (var device in devices.Take(10))
+            {
+                var code = device.GetValueOrDefault("ConfigManagerErrorCode", "?");
+                var name = device.GetValueOrDefault("Name", AppLanguage.T("Unknown device", "جهاز غير معروف"));
+                var meaning = code == "22" ? AppLanguage.T("disabled (usually on purpose)", "معطّل (غالبًا مقصود)") : string.Format(AppLanguage.T("driver or hardware problem, code {0}", "مشكلة تعريف أو عتاد، كود {0}"), code);
+                details.AppendLine($"• {name} — {meaning}");
+            }
+            if (devices.Count == 0) { details.AppendLine("• " + AppLanguage.T("No device problem codes reported.", "مفيش أكواد مشاكل أجهزة.")); good.Add(AppLanguage.T("No device problems", "مفيش مشاكل أجهزة")); }
+            else if (broken.Count > 0) warnings.Add(string.Format(AppLanguage.T("{0} device(s) show a driver or hardware problem. Open Device Manager and update or reinstall the driver.", "{0} جهاز فيهم مشكلة تعريف أو عتاد. افتح Device Manager وحدّث أو أعد تثبيت التعريف."), broken.Count));
+        }
+        catch { details.AppendLine("• " + AppLanguage.T("Could not read device status.", "مش قادر أقرأ حالة الأجهزة.")); }
+
+        progress?.Report(AppLanguage.T("Reviewing startup apps", "بيراجع برامج بدء التشغيل"));
+        details.AppendLine(); details.AppendLine(AppLanguage.T("Startup apps", "برامج بدء التشغيل"));
+        try
+        {
+            var startup = QueryWmi("SELECT Name,Command,Location FROM Win32_StartupCommand", "Name", "Command", "Location");
+            details.AppendLine("• " + string.Format(AppLanguage.T("{0} entries", "{0} برنامج"), startup.Count));
+            foreach (var item in startup.Take(12)) details.AppendLine("  · " + item.GetValueOrDefault("Name", "?"));
+            if (startup.Count > 20) warnings.Add(string.Format(AppLanguage.T("{0} apps start with Windows. Turning off the ones you do not need makes boot faster and leaves more memory for games.", "{0} برنامج بيبدأ مع ويندوز. اقفل اللي مش محتاجه عشان الجهاز يفتح أسرع والرام تفضل فاضية للألعاب."), startup.Count));
+            else good.Add(string.Format(AppLanguage.T("{0} startup apps", "{0} برنامج بدء تشغيل"), startup.Count));
+        }
+        catch { details.AppendLine("• " + AppLanguage.T("Could not read the startup list.", "مش قادر أقرأ برامج بدء التشغيل.")); }
+
+        var sb = new StringBuilder();
+        if (critical.Count > 0)
+        {
+            sb.AppendLine(string.Format(AppLanguage.T("⚠ Needs fixing ({0})", "⚠ لازم يتحل ({0})"), critical.Count));
+            sb.AppendLine(new string('─', 40));
+            for (var i = 0; i < critical.Count; i++) sb.AppendLine($"{i + 1}. {critical[i]}");
+            sb.AppendLine();
+        }
+        if (warnings.Count > 0)
+        {
+            sb.AppendLine(string.Format(AppLanguage.T("• Worth improving ({0})", "• محتاج تحسين ({0})"), warnings.Count));
+            sb.AppendLine(new string('─', 40));
+            for (var i = 0; i < warnings.Count; i++) sb.AppendLine($"{i + 1}. {warnings[i]}");
+            sb.AppendLine();
+        }
+        if (critical.Count == 0 && warnings.Count == 0) { sb.AppendLine(AppLanguage.T("✓ Nothing needs your attention right now.", "✓ مفيش حاجة محتاجة انتباهك دلوقتي.")); sb.AppendLine(); }
+        if (good.Count > 0)
+        {
+            sb.AppendLine(AppLanguage.T("✓ Fine", "✓ تمام"));
+            sb.AppendLine(new string('─', 40));
+            foreach (var item in good) sb.AppendLine("• " + item);
+            sb.AppendLine();
+        }
+        sb.AppendLine(AppLanguage.T("Windows file checks (SFC and DISM) have not run. That is the slow part, so run it on its own with the button below.", "فحص ملفات ويندوز (SFC وDISM) لسه ما اتعملش. ده الجزء البطيء، فشغّله لوحده من الزرار اللي تحت."));
+        sb.AppendLine();
+        sb.AppendLine(AppLanguage.T("Details", "التفاصيل"));
+        sb.AppendLine(new string('═', 40));
+        sb.Append(details);
+        return sb.ToString();
+    }
+
+    public static string ScanDeep(IProgress<string>? progress = null)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine(AppLanguage.T("Windows file checks", "فحص ملفات ويندوز"));
+        sb.AppendLine(new string('─', 40));
+        var checks = new[] { (Name: "SFC /verifyonly", File: "sfc.exe", Args: "/verifyonly", Timeout: 900000), (Name: "DISM /ScanHealth", File: "dism.exe", Args: "/Online /Cleanup-Image /ScanHealth", Timeout: 1200000) };
+        foreach (var check in checks)
+        {
+            progress?.Report(check.File == "sfc.exe" ? AppLanguage.T("Verifying Windows system files…", "بيتحقق من ملفات ويندوز…") : AppLanguage.T("Scanning the Windows image…", "بيفحص صورة ويندوز…"));
+            try
+            {
+                var result = RunCapture(check.File, check.Args, check.Timeout);
+                var verdict = result.ExitCode == 0 ? AppLanguage.T("no problems reported", "مفيش مشاكل") : string.Format(AppLanguage.T("reported a problem (code {0})", "فيه مشكلة (كود {0})"), result.ExitCode);
+                sb.AppendLine();
+                sb.AppendLine($"{(result.ExitCode == 0 ? "✓" : "⚠")} {check.Name}: {verdict}");
+                var text = result.Output.Trim();
+                if (text.Length > 0) sb.AppendLine(text.Length > 4000 ? text[..4000] + Environment.NewLine + AppLanguage.T("[output shortened]", "[النص مختصر]") : text);
+            }
+            catch (Exception ex) { sb.AppendLine(); sb.AppendLine($"⚠ {check.Name}: {ex.Message}"); }
+        }
+        sb.AppendLine();
+        sb.AppendLine(AppLanguage.T("Malware scanning runs through Microsoft Defender on the Security page.", "فحص البرمجيات الخبيثة بيتم من صفحة الحماية باستخدام Microsoft Defender."));
+        return sb.ToString();
+    }
+
     public static string ScanWindows(IProgress<string>? progress = null)
     {
         var sb = new StringBuilder(); sb.AppendLine("نتائج فحص Windows"); sb.AppendLine(new string('─', 40));
