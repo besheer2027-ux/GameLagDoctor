@@ -66,6 +66,7 @@ internal static class SystemInspector
         sb.AppendLine(); sb.AppendLine("وحدات RAM");
         if (memoryModules.Count == 0) sb.AppendLine("لا تتوفر تفاصيل وحدات الذاكرة.");
         foreach (var module in memoryModules) { var bytes = ulong.TryParse(module.GetValueOrDefault("Capacity"), out var n) ? n : 0; sb.AppendLine($"• {bytes / 1073741824.0:0.0} GB | {module.GetValueOrDefault("Manufacturer", "-")} | السرعة: {module.GetValueOrDefault("ConfiguredClockSpeed", module.GetValueOrDefault("Speed", "-"))} MHz"); }
+        sb.AppendLine(); sb.Append(HardwareDetails.BuildMemoryReport());
         sb.AppendLine(); sb.AppendLine("كروت الشاشة"); sb.AppendLine(new string('─', 40));
         var gpuRoot = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}");
         var count = 0;
@@ -87,6 +88,7 @@ internal static class SystemInspector
                 sb.AppendLine($"• {drive.Name} {drive.DriveFormat}: {drive.TotalSize / 1073741824.0:0.0} GB إجمالي، {drive.AvailableFreeSpace / 1073741824.0:0.0} GB متاح ({freePct:0}%)");
             } catch (Exception ex) { sb.AppendLine($"• {drive.Name}: {ex.Message}"); }
         }
+        sb.AppendLine(); sb.Append(HardwareDetails.BuildStorageReport());
         sb.AppendLine(); sb.AppendLine("تفاصيل الأقراص الفعلية");
         foreach (var d in physicalDisks) { var bytes = ulong.TryParse(d.GetValueOrDefault("Size"), out var n) ? n : 0; sb.AppendLine($"• {d.GetValueOrDefault("Model", "غير معروف")} | {d.GetValueOrDefault("InterfaceType", "-")} | {bytes / 1073741824.0:0.0} GB | الحالة: {d.GetValueOrDefault("Status", "غير متاحة")}"); }
         sb.AppendLine(); sb.AppendLine("محولات الشبكة المتصلة");

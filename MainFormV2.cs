@@ -10,9 +10,9 @@ namespace GameLagDoctor;
 public sealed class MainForm : Form
 {
     private static readonly Lazy<Image?> WhatsAppLogo = new(LoadWhatsAppLogo);
-    private Color bg = Color.FromArgb(10, 15, 27), sideBg = Color.FromArgb(14, 22, 38), cardBg = Color.FromArgb(21, 31, 49);
-    private Color accent = Color.FromArgb(74, 155, 255), text = Color.FromArgb(241, 246, 255), muted = Color.FromArgb(158, 174, 198);
-    private readonly Color lightBg = Color.FromArgb(241, 245, 251), lightSide = Color.FromArgb(249, 251, 255), lightCard = Color.White;
+    private Color bg = Color.FromArgb(9, 13, 23), sideBg = Color.FromArgb(12, 18, 31), cardBg = Color.FromArgb(19, 27, 43);
+    private Color accent = Color.FromArgb(86, 150, 255), text = Color.FromArgb(245, 249, 255), muted = Color.FromArgb(148, 165, 191);
+    private readonly Color lightBg = Color.FromArgb(244, 247, 252), lightSide = Color.FromArgb(252, 253, 255), lightCard = Color.FromArgb(255, 255, 255);
     private Panel? pageHost; private Label? cpuNumber, ramNumber, pageHeading, pageSubheading, statusLabel;
     private string currentPage = "home"; private readonly System.Windows.Forms.Timer liveTimer = new() { Interval = 1000 };
     private readonly System.Windows.Forms.Timer motionTimer = new() { Interval = 16 }; private int motionFrame;
@@ -26,13 +26,13 @@ public sealed class MainForm : Form
     {
         if (AppTheme.Mode == AppTheme.ThemeMode.Comfort)
         {
-            bg = Color.FromArgb(28, 25, 22); sideBg = Color.FromArgb(34, 30, 26); cardBg = Color.FromArgb(43, 38, 32);
-            accent = Color.FromArgb(232, 170, 98); text = Color.FromArgb(236, 229, 217); muted = Color.FromArgb(172, 159, 140);
+            bg = Color.FromArgb(26, 23, 20); sideBg = Color.FromArgb(32, 28, 23); cardBg = Color.FromArgb(41, 36, 29);
+            accent = Color.FromArgb(236, 176, 104); text = Color.FromArgb(240, 234, 223); muted = Color.FromArgb(176, 162, 142);
         }
         else
         {
-            bg = Color.FromArgb(10, 15, 27); sideBg = Color.FromArgb(14, 22, 38); cardBg = Color.FromArgb(21, 31, 49);
-            accent = Color.FromArgb(74, 155, 255); text = Color.FromArgb(241, 246, 255); muted = Color.FromArgb(158, 174, 198);
+            bg = Color.FromArgb(9, 13, 23); sideBg = Color.FromArgb(12, 18, 31); cardBg = Color.FromArgb(19, 27, 43);
+            accent = Color.FromArgb(86, 150, 255); text = Color.FromArgb(245, 249, 255); muted = Color.FromArgb(148, 165, 191);
         }
     }
     private Color Background => Dark ? bg : lightBg;
@@ -48,6 +48,7 @@ public sealed class MainForm : Form
         StartPosition = FormStartPosition.CenterScreen; Font = new Font("Segoe UI", 10.5f); DoubleBuffered = true; AutoScaleMode = AutoScaleMode.Dpi;
         // Recover any temporary changes left behind by a crash or forced shutdown.
         performance.RestorePending();
+        NetworkTuning.RestorePending();
         RenderShell();
         Shown += (_, _) => { ResizeCurrentPage(); var warm = new System.Windows.Forms.Timer { Interval = 900 }; warm.Tick += (_, _) => { warm.Stop(); warm.Dispose(); PrebuildPages(); }; warm.Start(); };
         liveTimer.Tick += (_, _) => { RefreshLiveStats(); try { if (performance.CheckTargetExited()) SetStatus(L("Game closed. CPU priority and power plan were restored.", "اللعبة قفلت؛ رجّعت أولوية المعالج وخطة الطاقة.")); } catch { } }; liveTimer.Start();
@@ -67,10 +68,10 @@ public sealed class MainForm : Form
         frame.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 272)); frame.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         Controls.Add(frame);
         frame.Controls.Add(BuildSidebar(), 0, 0);
-        var main = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Background, Padding = new Padding(38, 28, 38, 30) };
+        var main = new GradientPanel { Dock = DockStyle.Fill, BackColor = Background, TopColor = Background, BottomColor = ControlPaint.Dark(Background, 0.10f), Padding = new Padding(38, 28, 38, 30) };
         frame.Controls.Add(main, 1, 0);
         var header = BuildHeader(); header.Dock = DockStyle.Top; header.Height = 96;
-        pageHost = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Background, AutoScroll = true, Padding = new Padding(0, 4, 8, 18) };
+        pageHost = new GradientPanel { Dock = DockStyle.Fill, BackColor = Background, TopColor = Background, BottomColor = ControlPaint.Dark(Background, 0.10f), AutoScroll = true, Padding = new Padding(0, 4, 8, 18) };
         pageHost.Resize += (_, _) => ResizeCurrentPage();
         main.Controls.Add(pageHost); main.Controls.Add(header);
         ShowPage(currentPage, animate: false);
@@ -87,6 +88,8 @@ public sealed class MainForm : Form
         AddNav(nav, NavGlyph.Device, L("Device details", "معلومات الجهاز"), "device");
         AddNav(nav, NavGlyph.Diagnostics, L("Diagnostics", "فحص المشاكل"), "diagnostics");
         AddNav(nav, NavGlyph.Boost, L("Game performance", "أداء الألعاب"), "boost");
+        AddNav(nav, NavGlyph.Network, L("Network", "الشبكة"), "network");
+        AddNav(nav, NavGlyph.Assistant, L("AI assistant", "المساعد الذكي"), "ai");
         AddNav(nav, NavGlyph.Security, L("Security", "الحماية"), "security");
         side.Controls.Add(nav, 0, 1);
         var contact = new Button { Dock = DockStyle.Fill, Text = string.Empty, FlatStyle = FlatStyle.Flat, BackColor = Dark ? Color.FromArgb(13, 112, 87) : Color.FromArgb(18, 125, 94), ForeColor = Color.White, Font = new Font("Segoe UI", 11, FontStyle.Bold), Cursor = Cursors.Hand, Margin = new Padding(0), AccessibleName = "Open WhatsApp chat with bisho_cs" };
@@ -98,7 +101,7 @@ public sealed class MainForm : Form
     {
         var item = new NavButton
         {
-            Text = title, Icon = icon, Width = 230, Height = 54, Margin = new Padding(0, 0, 0, 10),
+            Text = title, Icon = icon, Width = 232, Height = 58, Margin = new Padding(0, 0, 0, 9),
             Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
             BaseBack = SidebarColor, HoverBack = CardColor, IdleText = SecondaryText, ActiveText = MainText,
             Accent = accent, BarOnRight = !AppLanguage.IsEnglish, Cursor = Cursors.Hand, TabStop = false
@@ -143,8 +146,8 @@ public sealed class MainForm : Form
     private Control BuildHeader()
     {
         var header = new Panel { BackColor = Background };
-        pageHeading = new Label { AutoSize = true, Location = new Point(0, 3), Font = new Font("Segoe UI", 27, FontStyle.Bold), ForeColor = MainText, Text = "" };
-        pageSubheading = new Label { AutoSize = true, Location = new Point(2, 61), Font = new Font("Segoe UI", 11.5f), ForeColor = SecondaryText, Text = "" };
+        pageHeading = new Label { AutoSize = true, Location = new Point(0, 3), Font = new Font("Segoe UI", 30, FontStyle.Bold), ForeColor = MainText, Text = "" };
+        pageSubheading = new Label { AutoSize = true, Location = new Point(2, 63), Font = new Font("Segoe UI", 12), ForeColor = SecondaryText, Text = "" };
         statusLabel = new Label { AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right, Font = new Font("Segoe UI", 10), ForeColor = SecondaryText, TextAlign = ContentAlignment.MiddleRight };
         switchMeter = new Label { AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right, Font = new Font("Segoe UI", 8.5f), ForeColor = SecondaryText, Text = "" };
         header.Controls.Add(switchMeter);
@@ -177,15 +180,17 @@ public sealed class MainForm : Form
         pageHost.SuspendLayout(); pageHost.BackColor = Background;
         for (var i = 0; i < navButtons.Count; i++)
         {
-            navButtons[i].Active = i == Array.IndexOf(new[] { "home", "device", "diagnostics", "boost", "security" }, page);
+            navButtons[i].Active = i == Array.IndexOf(new[] { "home", "device", "diagnostics", "boost", "network", "ai", "security" }, page);
             navButtons[i].Invalidate();
         }
-        var title = page switch { "device" => L("Device details", "معلومات الجهاز"), "diagnostics" => L("System diagnostics", "فحص الكمبيوتر"), "boost" => L("Game performance", "أداء الألعاب"), "security" => L("Security center", "مركز الحماية"), _ => L("Performance overview", "نظرة عامة على الأداء") };
+        var title = page switch { "device" => L("Device details", "معلومات الجهاز"), "diagnostics" => L("System diagnostics", "فحص الكمبيوتر"), "boost" => L("Game performance", "أداء الألعاب"), "network" => L("Network", "الشبكة"), "ai" => L("AI assistant", "المساعد الذكي"), "security" => L("Security center", "مركز الحماية"), _ => L("Performance overview", "نظرة عامة على الأداء") };
         if (pageHeading != null) pageHeading.Text = title;
         if (pageSubheading != null) pageSubheading.Text = page switch {
             "device" => L("Hardware and Windows details", "تفاصيل مكونات الجهاز وويندوز"),
             "diagnostics" => L("Review system health and Windows checks", "راجع حالة الجهاز وفحوصات ويندوز"),
             "boost" => L("Choose practical, reversible performance settings", "اختار إعدادات أداء عملية وتقدر ترجعها"),
+            "network" => L("Measure your connection and steady it for the session", "قيس اتصالك وثبّته وقت الجلسة"),
+            "ai" => L("Explains your results and what to do next", "يشرحلك النتايج ويقولك تعمل إيه"),
             "security" => L("Run a scan with Microsoft Defender", "افحص الجهاز باستخدام Microsoft Defender"),
             _ => L("Live system status and useful actions", "متابعة مباشرة للجهاز وأدوات مفيدة") };
         Control body;
@@ -193,7 +198,7 @@ public sealed class MainForm : Form
         {
             body = PageFlow();
             body.SuspendLayout();
-            switch (page) { case "device": BuildDevice((FlowLayoutPanel)body); break; case "diagnostics": BuildDiagnostics((FlowLayoutPanel)body); break; case "boost": BuildBoost((FlowLayoutPanel)body); break; case "security": BuildSecurity((FlowLayoutPanel)body); break; default: BuildHome((FlowLayoutPanel)body); break; }
+            switch (page) { case "device": BuildDevice((FlowLayoutPanel)body); break; case "diagnostics": BuildDiagnostics((FlowLayoutPanel)body); break; case "boost": BuildBoost((FlowLayoutPanel)body); break; case "network": BuildNetwork((FlowLayoutPanel)body); break; case "ai": BuildAssistant((FlowLayoutPanel)body); break; case "security": BuildSecurity((FlowLayoutPanel)body); break; default: BuildHome((FlowLayoutPanel)body); break; }
             body.ResumeLayout(false);
             pageCache[page] = body;
             body.Visible = false;
@@ -207,12 +212,14 @@ public sealed class MainForm : Form
         body.BringToFront();
         pageHost.ResumeLayout(true); ResizeCurrentPage();
         clock.Stop(); if (switchMeter is { IsDisposed: false }) switchMeter.Text = "\u062A\u0646\u0642\u0644 " + clock.ElapsedMilliseconds + " ms";
+        if (page == "network") try { networkStateRefresh?.Invoke(); } catch { }
     }
 
     private FlowLayoutPanel PageFlow() => new() { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowOnly, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Background, Margin = new Padding(0), Padding = new Padding(0), Width = Math.Max(520, (pageHost?.ClientSize.Width ?? 920) - 24), RightToLeft = RightToLeft.No };
     private void AnimatePage() { if (pageHost is null || pageHost.Controls.Count == 0) { motionTimer.Stop(); return; } motionFrame++; var t = Math.Min(1d, motionFrame / 9d); var eased = 1d - Math.Pow(1d - t, 3); var p = pageHost.Controls[0]; p.Location = new Point(0, (int)Math.Round(14 * (1d - eased))); if (motionFrame >= 9) motionTimer.Stop(); }
 
     private bool resizingPage; private Label? switchMeter;
+    private Label? networkStateLabel; private Button? networkToggle; private Action? networkStateRefresh;
     private void ResizeCurrentPage()
     {
         if (resizingPage || pageHost is null) return;
@@ -236,9 +243,17 @@ public sealed class MainForm : Form
         finally { resizingPage = false; }
     }
 
+    private void DiscardPage(string page)
+    {
+        if (pageHost is null || !pageCache.TryGetValue(page, out var control)) return;
+        pageCache.Remove(page);
+        pageHost.Controls.Remove(control);
+        control.Dispose();
+    }
+
     private void PrebuildPages()
     {
-        var queue = new Queue<string>(new[] { "device", "diagnostics", "boost", "security" });
+        var queue = new Queue<string>(new[] { "device", "diagnostics", "boost", "network", "ai", "security" });
         var builder = new System.Windows.Forms.Timer { Interval = 250 };
         builder.Tick += (_, _) =>
         {
@@ -249,7 +264,7 @@ public sealed class MainForm : Form
             {
                 var flow = PageFlow();
                 flow.SuspendLayout();
-                switch (page) { case "device": BuildDevice(flow); break; case "diagnostics": BuildDiagnostics(flow); break; case "boost": BuildBoost(flow); break; default: BuildSecurity(flow); break; }
+                switch (page) { case "device": BuildDevice(flow); break; case "diagnostics": BuildDiagnostics(flow); break; case "boost": BuildBoost(flow); break; case "network": BuildNetwork(flow); break; case "ai": BuildAssistant(flow); break; default: BuildSecurity(flow); break; }
                 flow.ResumeLayout(false);
                 flow.Visible = false;
                 pageHost?.Controls.Add(flow);
@@ -264,11 +279,11 @@ public sealed class MainForm : Form
     {
         var cards = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowOnly, Width = Math.Max(690, (pageHost?.ClientSize.Width ?? 920) - 38), ColumnCount = 3, RowCount = 1, BackColor = Background, Margin = new Padding(0, 0, 0, 18), Padding = new Padding(0) };
         for (int i = 0; i < 3; i++) cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.333f));
-        cpuNumber = new Label { Text = "—", Font = new Font("Segoe UI", 27, FontStyle.Bold), ForeColor = MainText, AutoSize = true };
-        ramNumber = new Label { Text = "—", Font = new Font("Segoe UI", 27, FontStyle.Bold), ForeColor = MainText, AutoSize = true };
+        cpuNumber = new Label { Text = "—", Font = new Font("Segoe UI", 32, FontStyle.Bold), ForeColor = accent, AutoSize = true };
+        ramNumber = new Label { Text = "—", Font = new Font("Segoe UI", 32, FontStyle.Bold), ForeColor = accent, AutoSize = true };
         cards.Controls.Add(Metric(L("CPU load", "استخدام المعالج"), cpuNumber, L("Live processor usage", "قراءة مباشرة للمعالج"), "◉"), 0, 0);
         cards.Controls.Add(Metric(L("Memory", "استخدام الرام"), ramNumber, L("RAM currently in use", "نسبة الرام المستخدمة"), "▤"), 1, 0);
-        cards.Controls.Add(Metric(L("System", "النظام"), new Label { Text = Environment.Is64BitOperatingSystem ? "64-bit" : "32-bit", Font = new Font("Segoe UI", 24, FontStyle.Bold), ForeColor = MainText, AutoSize = true }, $"{Environment.ProcessorCount} {L("logical processors", "معالج منطقي")}", "▣"), 2, 0);
+        cards.Controls.Add(Metric(L("System", "النظام"), new Label { Text = Environment.Is64BitOperatingSystem ? "64-bit" : "32-bit", Font = new Font("Segoe UI", 28, FontStyle.Bold), ForeColor = accent, AutoSize = true }, $"{Environment.ProcessorCount} {L("logical processors", "معالج منطقي")}", "▣"), 2, 0);
         body.Controls.Add(cards);
         var overview = Card(L("Your device at a glance", "ملخص سريع عن جهازك"));
         AddParagraph(overview, L("GameLagDoctor brings system information, health checks, security scans, and practical game settings together in one place.", "GameLagDoctor بيجمع معلومات الجهاز وفحوصات ويندوز والحماية وإعدادات الألعاب في مكان واحد."));
@@ -415,6 +430,181 @@ public sealed class MainForm : Form
 
     }
 
+    private void BuildAssistant(FlowLayoutPanel body)
+    {
+        if (!AiAdvisor.HasKey)
+        {
+            var setup = Card(L("Connect the AI assistant", "اربط المساعد الذكي"));
+            AddParagraph(setup, L(
+                "The assistant explains your reports and turns them into ordered, concrete steps. It runs on your own free Google key and talks to Google directly from this PC: there is no server in between, nothing is collected, and only the device report you can preview is sent.",
+                "المساعد بيشرحلك التقارير ويحوّلها لخطوات مرتبة ومحددة. بيشتغل بمفتاحك المجاني من جوجل، وبيكلّم جوجل مباشرة من الجهاز: مفيش سيرفر في النص، مفيش جمع بيانات، واللي بيتبعت هو تقرير الجهاز اللي تقدر تشوفه قبل الإرسال."));
+            AddParagraph(setup, L(
+                "How to get the key, five steps:\n1. Press the button below to open Google AI Studio.\n2. Sign in with any Google account.\n3. Press \"Create API key\".\n4. If it asks for a project, choose \"Create project\" and wait a few seconds.\n5. Copy the long code it shows (starts with AIza) and paste it in the box here.",
+                "إزاي تجيب المفتاح، خمس خطوات:\n١. اضغط الزرار اللي تحت عشان تفتح Google AI Studio.\n٢. سجّل دخول بأي حساب جوجل.\n٣. اضغط \"Create API key\".\n٤. لو طلب منك مشروع، اختار \"Create project\" واستنى ثواني.\n٥. انسخ الكود الطويل اللي هيظهر (بيبدأ بـ AIza) والصقه في الخانة اللي تحت."));
+
+            var keyBox = new TextBox { Width = Math.Max(420, (pageHost?.ClientSize.Width ?? 920) - 200), UseSystemPasswordChar = true, Font = new Font("Segoe UI", 11), BackColor = Dark ? Color.FromArgb(13, 20, 33) : Color.White, ForeColor = MainText, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(0, 6, 0, 10), PlaceholderText = "AIza..." };
+            AddContent(setup, keyBox);
+            var status = new Label { Text = "", AutoSize = true, ForeColor = SecondaryText, Font = new Font("Segoe UI", 10.5f), MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0), Margin = new Padding(0, 6, 0, 6) };
+            var setupRow = ButtonRow();
+            setupRow.Controls.Add(Action(L("Open Google AI Studio", "افتح Google AI Studio"), () => { try { Process.Start(new ProcessStartInfo("https://aistudio.google.com/apikey") { UseShellExecute = true }); } catch (Exception ex) { status.Text = ex.Message; } }));
+            setupRow.Controls.Add(SecondaryAction(L("Save key", "احفظ المفتاح"), () =>
+            {
+                try
+                {
+                    AiAdvisor.SaveKey(keyBox.Text);
+                    BeginInvoke(new System.Action(() => { DiscardPage("ai"); ShowPage("ai", animate: false); }));
+                    SetStatus(L("AI key saved on this PC, encrypted.", "مفتاح الـ AI اتحفظ على الجهاز مشفّر."));
+                }
+                catch (Exception ex) { status.Text = ex.Message; }
+            }));
+            AddContent(setup, setupRow);
+            AddContent(setup, status);
+
+            var help = Card(L("If something goes wrong", "لو حصلت مشكلة"));
+            AddParagraph(help, L(
+                "\u2022 No internet: the assistant needs a connection; everything else in the app keeps working offline.\n\u2022 \"The key is not valid\": copy it again from AI Studio, it is long and easy to cut short.\n\u2022 \"You passed the allowed limit\": you used today's questions, or Google's free limit for the key. Wait, or use another key.\n\u2022 \"The key needs verification\": open AI Studio with the same account, finish the phone verification, then try again.\n\u2022 Nothing helps: delete the key here and paste a fresh one.",
+                "\u2022 مفيش نت: المساعد محتاج اتصال، وباقي البرنامج شغال عادي من غيره.\n\u2022 \"المفتاح مش صحيح\": انسخه تاني من AI Studio، هو طويل وسهل إنه يتقص.\n\u2022 \"عدّيت الحد المسموح\": يا إما خلصت أسئلة النهاردة، يا إما جوجل حسبت حد المفتاح. استنى أو استخدم مفتاح تاني.\n\u2022 \"المفتاح محتاج تحقق\": افتح AI Studio بنفس الحساب وكمّل تحقق الموبايل وجرّب تاني.\n\u2022 لو مفيش حاجة نفعت: امسح المفتاح من هنا والصق واحد جديد."));
+            body.Controls.Add(setup); body.Controls.Add(help);
+            return;
+        }
+
+        var ask = Card(L("Ask about your PC", "اسأل عن جهازك"));
+        var head = new Label { Text = string.Format(L("Key {0}  ·  {1} of {2} questions left today", "المفتاح {0}  ·  باقي {1} من {2} سؤال النهاردة"), AiAdvisor.MaskedKey(), AiAdvisor.RemainingToday(), AiAdvisor.DailyFreeLimit), AutoSize = true, ForeColor = SecondaryText, Font = new Font("Segoe UI", 10.5f), Margin = new Padding(0, 0, 0, 10) };
+        AddContent(ask, head);
+        AddParagraph(ask, L("The assistant sees the same numbers this app shows you: hardware, free space, top programs, network quality. It only ever answers in text and never runs anything by itself.",
+            "المساعد بيشوف نفس الأرقام اللي البرنامج بيوريك: المكونات، المساحة، أعلى البرامج، جودة الشبكة. وهو بيجاوب بكلام بس ومش بينفّذ أي حاجة لوحده."));
+        var question = new TextBox { Multiline = true, Height = 78, Width = Math.Max(420, (pageHost?.ClientSize.Width ?? 920) - 96), Font = new Font("Segoe UI", 11), BackColor = Dark ? Color.FromArgb(13, 20, 33) : Color.White, ForeColor = MainText, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(0, 4, 0, 10), PlaceholderText = L("Why does my game stutter?", "ليه اللعبة بتتقطع عندي؟") };
+        AddContent(ask, question);
+        var answer = Report(string.Empty, 320);
+        AddContent(ask, answer);
+        var askRow = ButtonRow();
+        var analyze = Action(L("Analyse my PC", "حلّل جهازي"), async () =>
+        {
+            answer.Text = L("Thinking…", "بيفكر…");
+            try { answer.Text = await AiAdvisor.AskAsync(L("Analyse this device and give me the five highest-impact, safe actions to make it faster and smoother, each tied to a real number from the data.", "حلّل الجهاز ده وقوللي أهم 5 حاجات آمنة بتفرق في السرعة والسلاسة، وكل واحدة مربوطة برقم حقيقي من البيانات."), CancellationToken.None); }
+            catch (Exception ex) { answer.Text = ex.Message; }
+            head.Text = string.Format(L("Key {0}  ·  {1} of {2} questions left today", "المفتاح {0}  ·  باقي {1} من {2} سؤال النهاردة"), AiAdvisor.MaskedKey(), AiAdvisor.RemainingToday(), AiAdvisor.DailyFreeLimit);
+        });
+        askRow.Controls.Add(analyze);
+        askRow.Controls.Add(SecondaryAction(L("Ask", "اسأل"), async () =>
+        {
+            if (string.IsNullOrWhiteSpace(question.Text)) { answer.Text = L("Type a question first.", "اكتب سؤال الأول."); return; }
+            answer.Text = L("Thinking…", "بيفكر…");
+            try { answer.Text = await AiAdvisor.AskAsync(question.Text, CancellationToken.None); }
+            catch (Exception ex) { answer.Text = ex.Message; }
+            head.Text = string.Format(L("Key {0}  ·  {1} of {2} questions left today", "المفتاح {0}  ·  باقي {1} من {2} سؤال النهاردة"), AiAdvisor.MaskedKey(), AiAdvisor.RemainingToday(), AiAdvisor.DailyFreeLimit);
+        }));
+        askRow.Controls.Add(SecondaryAction(L("What will be sent?", "هيتبعت إيه؟"), () => { answer.Text = AiAdvisor.BuildContext(); }));
+        askRow.Controls.Add(SecondaryAction(L("Remove key", "امسح المفتاح"), () =>
+        {
+            AiAdvisor.ClearKey();
+            BeginInvoke(new System.Action(() => { DiscardPage("ai"); ShowPage("ai", animate: false); }));
+        }));
+        AddContent(ask, askRow);
+        body.Controls.Add(ask);
+    }
+
+    private void BuildNetwork(FlowLayoutPanel body)
+    {
+        var live = Card(L("Connection quality", "جودة الاتصال"));
+        AddParagraph(live, L(
+            "Ping is how long a packet takes to reach your router and come back. Jitter is how much that time jumps around, and packet loss counts the replies that never arrived. In games a steady connection matters more than a fast one.",
+            "البينج هو الوقت اللي الباكيت بياخده لحد الراوتر ويرجع. الـ jitter هو مقدار تقلب الوقت ده، وفقد الحزم هو عدد الردود اللي مجتش. في الألعاب الثبات أهم من السرعة."));
+        var targetLabel = new Label { AutoSize = true, ForeColor = SecondaryText, Font = new Font("Segoe UI", 10.5f), Margin = new Padding(0, 0, 0, 6), Text = L("Not measured yet.", "لسه ماتقاسش.") };
+        var big = new Label { Text = "—", Font = new Font("Segoe UI", 26, FontStyle.Bold), ForeColor = MainText, AutoSize = true, Margin = new Padding(0, 0, 0, 2) };
+        var verdict = new Label { Text = "", Font = new Font("Segoe UI", 13, FontStyle.Bold), ForeColor = SecondaryText, AutoSize = true, Margin = new Padding(0, 0, 0, 8) };
+        var detail = new Label { Text = "", Font = new Font("Segoe UI", 11.5f), ForeColor = SecondaryText, AutoSize = true, Margin = new Padding(0, 0, 0, 12) };
+        var chart = new LatencyChart { Width = Math.Max(480, (pageHost?.ClientSize.Width ?? 920) - 96), Height = 100, Margin = new Padding(0, 0, 0, 14), Accent = accent, GridColor = Dark ? Color.FromArgb(32, 46, 66) : Color.FromArgb(224, 232, 243) };
+        AddContent(live, targetLabel); AddContent(live, big); AddContent(live, verdict); AddContent(live, detail); AddContent(live, chart);
+
+        CancellationTokenSource? measuring = null;
+        void Show(NetworkTuning.Stats stats)
+        {
+            if (stats is null) return;
+            big.Text = stats.HasData ? string.Format("{0:0} ms", stats.Avg) : "—";
+            detail.Text = string.Format(L("Min {0:0} ms · Max {1:0} ms · Jitter {2:0} ms · Loss {3:0.0}%  ({4} of {5} replies)", "أقل {0:0} مللي · أعلى {1:0} مللي · تذبذب {2:0} مللي · فقد {3:0.0}%  ({4} من {5} رد)"), stats.Min, stats.Max, stats.Jitter, stats.LossPct, stats.Received, stats.Sent);
+            var quality = NetworkTuning.Verdict(stats);
+            verdict.Text = quality switch { "good" => L("Stable connection", "اتصال ثابت"), "ok" => L("Usable, with some spikes", "مقبول، فيه تقلبات"), "bad" => L("Unstable connection", "اتصال مش مستقر"), _ => L("No replies", "مفيش ردود") };
+            verdict.ForeColor = quality switch { "good" => Color.FromArgb(46, 196, 138), "ok" => Color.FromArgb(232, 170, 98), "bad" => Color.FromArgb(240, 96, 96), _ => SecondaryText };
+            chart.Add(stats.Last);
+        }
+        var row = ButtonRow();
+        row.Controls.Add(Action(L("Measure 30 seconds", "قياس 30 ثانية"), async () =>
+        {
+            measuring?.Cancel();
+            var cts = new CancellationTokenSource(); measuring = cts;
+            chart.Clear(); big.Text = "…"; verdict.Text = L("Measuring…", "بيقاس…"); verdict.ForeColor = SecondaryText;
+            var target = NetworkTuning.PickTarget();
+            targetLabel.Text = L("Measuring against ", "بيقاس على ") + target;
+            try
+            {
+                var stats = await Task.Run(() => NetworkTuning.Measure(30, target, snapshot => BeginInvoke(new System.Action(() => Show(snapshot))), cts.Token));
+                Show(stats);
+                targetLabel.Text = L("Measured against your router: ", "اتقاس على الراوتر: ") + stats.Target;
+            }
+            catch (Exception ex) { targetLabel.Text = ex.Message; }
+        }));
+        row.Controls.Add(SecondaryAction(L("Stop", "إيقاف"), () => measuring?.Cancel()));
+        AddContent(live, row);
+        body.Controls.Add(live);
+
+        var tweaks = Card(L("Network tuning for the gaming session", "تحسينات الشبكة في جلسة الألعاب"));
+        AddParagraph(tweaks, L(
+            "These are applied when a performance session starts and undone when it stops, when the game closes, or when this app exits. Nothing here changes your router or your internet plan, and nothing on this page can fix lag that starts outside your PC.",
+            "التعديلات دي بتتطبق لما جلسة الأداء تبدأ وبترجع لما توقف أو لما اللعبة تقفل أو لما البرنامج يقفل. مفيش حاجة هنا بتغيّر الراوتر أو الباقة، ومفيش حاجة في الصفحة دي تصلح لاج جاي من بره جهازك."));
+
+        CheckBox Option(string text, bool on) => new() { Text = text, Checked = on, AutoSize = true, ForeColor = MainText, Font = new Font("Segoe UI", 11), Margin = new Padding(0, 3, 0, 3) };
+        var nagle = Option(L("Turn off Nagle so small game packets leave immediately", "قفل Nagle عشان الباكيتات الصغيرة تخرج فورًا"), true);
+        var throttle = Option(L("Turn off Windows network throttling and background multimedia priority", "قفل تقييد الشبكة وأولوية المالتيميديا في الخلفية"), true);
+        var nic = Option(L("Stop Windows from powering down the network adapter", "منع ويندوز إنه يوقف كارت الشبكة لتوفير الطاقة"), true);
+        var background = Option(L("Pause Windows background downloads during the session so the game gets the bandwidth", "وقّف تحميلات ويندوز في الخلفية وقت الجلسة عشان اللعبة تاخد الباندويدث"), true);
+        AddContent(tweaks, background);
+        var qosNote = new Label { Text = L("Traffic priority (QoS) for the game is applied automatically when you start a session with a game selected.", "أولوية الترافيك (QoS) للعبة بتتطبق لوحدها لما تبدأ جلسة وانت مختار لعبة."), AutoSize = true, ForeColor = SecondaryText, Font = new Font("Segoe UI", 10), MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0), Margin = new Padding(0, 8, 0, 10) };
+        AddContent(tweaks, nagle); AddContent(tweaks, throttle); AddContent(tweaks, nic); AddContent(tweaks, qosNote);
+
+        var stateRow = new FlowLayoutPanel { AutoSize = true, BackColor = CardColor, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, 0, 0, 12) };
+        networkStateLabel = new Label { AutoSize = true, Font = new Font("Segoe UI", 12.5f, FontStyle.Bold), Margin = new Padding(0, 9, 16, 0) };
+        networkToggle = MakeButton("", () => { }, accent, Color.White);
+        networkToggle.AutoSize = true; networkToggle.MinimumSize = new Size(190, 44); networkToggle.Margin = new Padding(0);
+        stateRow.Controls.Add(networkStateLabel); stateRow.Controls.Add(networkToggle);
+        AddContent(tweaks, stateRow);
+
+        void RefreshNetworkState()
+        {
+            if (networkStateLabel is null || networkToggle is null) return;
+            var on = NetworkTuning.IsApplied;
+            networkStateLabel.Text = on ? L("●  Network tuning is ON", "●  تحسينات الشبكة شغالة") : L("●  Network tuning is OFF", "●  تحسينات الشبكة متوقفة");
+            networkStateLabel.ForeColor = on ? Color.FromArgb(46, 196, 138) : SecondaryText;
+            networkToggle.Text = on ? L("Turn off and restore", "أوقف ورجّع") : L("Turn on now", "شغّلها دلوقتي");
+            if (networkToggle is PillButton pill)
+            {
+                pill.Primary = !on;
+                pill.FillTop = on ? (Dark ? Color.FromArgb(66, 38, 44) : Color.FromArgb(252, 232, 232)) : ControlPaint.Light(accent, 0.16f);
+                pill.FillBottom = on ? (Dark ? Color.FromArgb(56, 32, 38) : Color.FromArgb(248, 222, 222)) : accent;
+                pill.TextColor = on ? Color.FromArgb(240, 110, 110) : Color.White;
+                pill.OutlineColor = on ? (Dark ? Color.FromArgb(92, 52, 58) : Color.FromArgb(240, 205, 205)) : Color.Transparent;
+            }
+            networkToggle.Invalidate();
+        }
+        networkStateRefresh = RefreshNetworkState;
+
+        var report = Report(L("Nothing applied yet.", "لسه مفيش حاجة متطبقة."), 170);
+        AddContent(tweaks, report);
+        networkToggle.Click += (_, _) =>
+        {
+            var lines = NetworkTuning.IsApplied
+                ? NetworkTuning.Restore()
+                : NetworkTuning.Apply(null, nagle.Checked, throttle.Checked, nic.Checked, false, background.Checked);
+            report.Text = lines.Count == 0
+                ? L("Nothing to change.", "مفيش حاجة تتغير.")
+                : string.Join(Environment.NewLine, lines.Select(line => AppLanguage.IsEnglish ? line.En : line.Ar));
+            RefreshNetworkState();
+            SetStatus(NetworkTuning.IsApplied ? L("Network tuning is on.", "تحسينات الشبكة شغالة.") : L("Network settings restored.", "إعدادات الشبكة رجعت زي ما كانت."));
+        };
+        RefreshNetworkState();
+        body.Controls.Add(tweaks);
+    }
+
     private void BuildSecurity(FlowLayoutPanel body)
     {
         var health = Card(L("Security health", "حالة الحماية"));
@@ -440,17 +630,23 @@ public sealed class MainForm : Form
     private TableLayoutPanel Card(string title)
     {
         var p = new TableLayoutPanel { Width = Math.Max(510, (pageHost?.ClientSize.Width ?? 920) - 34), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowOnly, ColumnCount = 1, RowCount = 2, BackColor = CardColor, Padding = new Padding(26), Margin = new Padding(0, 0, 0, 22), RightToLeft = AppLanguage.IsEnglish ? RightToLeft.No : RightToLeft.Yes };
-        p.SizeChanged += (_, _) => ApplyRoundedRegion(p, 14);
+        p.SizeChanged += (_, _) => ApplyRoundedRegion(p, 16);
         var hot = false;
         p.MouseEnter += (_, _) => { hot = true; p.Invalidate(); };
         p.MouseLeave += (_, _) => { hot = false; p.Invalidate(); };
         p.Paint += (_, e) =>
         {
             var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-            using var pen = new Pen(hot ? Color.FromArgb(110, accent) : (Dark ? Color.FromArgb(39, 54, 76) : Color.FromArgb(226, 233, 243)));
-            using var outline = RoundedPath(new Rectangle(0, 0, p.Width - 1, p.Height - 1), 14);
-            g.DrawPath(pen, outline);
-            using var bar = new SolidBrush(accent); g.FillRectangle(bar, AppLanguage.IsEnglish ? 0 : p.Width - 3, 18, 3, Math.Max(24, p.Height - 36));
+            var face = new Rectangle(0, 0, p.Width - 1, p.Height - 1);
+            using (var outline = RoundedPath(face, 16))
+            using (var brush = new LinearGradientBrush(face, ControlPaint.Light(CardColor, Dark ? 0.11f : 0.02f), CardColor, 90f))
+                g.FillPath(brush, outline);
+            using (var outline = RoundedPath(face, 16))
+            using (var pen = new Pen(hot ? Color.FromArgb(165, accent) : (Dark ? Color.FromArgb(37, 51, 73) : Color.FromArgb(223, 230, 241)), hot ? 1.5f : 1f))
+                g.DrawPath(pen, outline);
+            using (var bar = new SolidBrush(accent))
+            using (var barPath = RoundedPath(new Rectangle(AppLanguage.IsEnglish ? 0 : p.Width - 4, 16, 4, Math.Max(26, p.Height - 32)), 2))
+                g.FillPath(bar, barPath);
         };
         p.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); p.RowStyles.Add(new RowStyle(SizeType.AutoSize)); p.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var h = new Label { Text = title, AutoSize = true, Font = new Font("Segoe UI", 16, FontStyle.Bold), ForeColor = MainText, Margin = new Padding(0, 0, 0, 16) };
@@ -484,11 +680,37 @@ public sealed class MainForm : Form
     private FlowLayoutPanel ButtonRow() => new() { AutoSize = true, BackColor = CardColor, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0), Padding = new Padding(0) };
     private Button Action(string title, Action action) => MakeButton(title, action, accent, Color.White);
     private Button SecondaryAction(string title, Action action) => MakeButton(title, action, Dark ? Color.FromArgb(38, 52, 73) : Color.FromArgb(234, 240, 248), MainText);
-    private Button MakeButton(string title, Action action, Color fill, Color fore) { var b = new Button { Text = title, AutoSize = true, MinimumSize = new Size(164, 50), Height = 50, FlatStyle = FlatStyle.Flat, BackColor = fill, ForeColor = fore, Font = new Font("Segoe UI", 10.5f, FontStyle.Bold), Cursor = Cursors.Hand, Margin = new Padding(0, 10, 10, 3), Padding = new Padding(16, 0, 16, 0) }; b.FlatAppearance.BorderSize = 0; b.FlatAppearance.MouseOverBackColor = ControlPaint.Light(fill, .12f); b.FlatAppearance.MouseDownBackColor = ControlPaint.Dark(fill, .08f); b.SizeChanged += (_, _) => ApplyRoundedRegion(b, 9); b.Click += (_, _) => action(); return b; }
+    private Button MakeButton(string title, Action action, Color fill, Color fore)
+    {
+        var primary = fill.ToArgb() == accent.ToArgb();
+        var b = new PillButton
+        {
+            Text = title, AutoSize = true, MinimumSize = new Size(168, 50), Height = 50,
+            Margin = new Padding(0, 10, 10, 3), Padding = new Padding(18, 0, 18, 0),
+            Primary = primary,
+            FillTop = primary ? ControlPaint.Light(fill, 0.16f) : fill,
+            FillBottom = primary ? fill : fill,
+            TextColor = fore,
+            OutlineColor = primary ? Color.Transparent : (Dark ? Color.FromArgb(46, 62, 86) : Color.FromArgb(214, 224, 238))
+        };
+        b.Click += (_, _) => action();
+        return b;
+    }
     private Control Metric(string title, Label value, string foot, string glyph)
     {
-        var box = new Panel { Dock = DockStyle.Fill, Height = 158, BackColor = CardColor, Margin = new Padding(0, 0, 14, 0), Padding = new Padding(20) };
-        box.Paint += (_, e) => { using var pen = new Pen(Dark ? Color.FromArgb(39, 54, 76) : Color.FromArgb(226, 233, 243)); e.Graphics.DrawRectangle(pen, 0, 0, box.Width - 1, box.Height - 1); };
+        var box = new Panel { Dock = DockStyle.Fill, Height = 168, BackColor = CardColor, Margin = new Padding(0, 0, 14, 0), Padding = new Padding(22) };
+        box.SizeChanged += (_, _) => ApplyRoundedRegion(box, 16);
+        box.Paint += (_, e) =>
+        {
+            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+            var face = new Rectangle(0, 0, box.Width - 1, box.Height - 1);
+            using (var outline = RoundedPath(face, 16))
+            using (var brush = new LinearGradientBrush(face, ControlPaint.Light(CardColor, Dark ? 0.12f : 0.02f), CardColor, 90f))
+                g.FillPath(brush, outline);
+            using (var outline = RoundedPath(face, 16))
+            using (var pen = new Pen(Dark ? Color.FromArgb(37, 51, 73) : Color.FromArgb(223, 230, 241)))
+                g.DrawPath(pen, outline);
+        };
         var t = new Label { Text = title, ForeColor = SecondaryText, Font = new Font("Segoe UI", 10, FontStyle.Bold), Dock = DockStyle.Top, Height = 29 };
         var f = new Label { Text = foot, ForeColor = SecondaryText, Font = new Font("Segoe UI", 9.5f), Dock = DockStyle.Bottom, Height = 28 };
         var g = new Label { Text = glyph, ForeColor = accent, Font = new Font("Segoe UI Symbol", 16, FontStyle.Bold), Dock = DockStyle.Right, Width = 35, TextAlign = ContentAlignment.TopRight };
@@ -695,7 +917,112 @@ internal sealed class BufferedPanel : Panel
     public BufferedPanel() { DoubleBuffered = true; }
 }
 
-internal enum NavGlyph { Home, Device, Diagnostics, Boost, Security }
+internal sealed class LatencyChart : Control
+{
+    private readonly List<int> samples = new();
+    public Color Accent = Color.FromArgb(74, 155, 255);
+    public Color GridColor = Color.FromArgb(30, 43, 63);
+    private readonly Font labelFont = new("Segoe UI", 8.5f);
+    public LatencyChart()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+    }
+    public void Add(int value)
+    {
+        samples.Add(value);
+        if (samples.Count > 150) samples.RemoveAt(0);
+        Invalidate();
+    }
+    public void Clear() { samples.Clear(); Invalidate(); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var background = new SolidBrush(Parent?.BackColor ?? Color.Transparent)) g.FillRectangle(background, ClientRectangle);
+        var plot = new Rectangle(2, 14, Math.Max(1, Width - 8), Math.Max(1, Height - 20));
+        using (var grid = new Pen(GridColor)) for (var i = 1; i < 4; i++) { var y = plot.Top + plot.Height * i / 4; g.DrawLine(grid, plot.Left, y, plot.Right, y); }
+        if (samples.Count < 2) return;
+        var max = Math.Max(20, samples.Where(value => value >= 0).DefaultIfEmpty(20).Max());
+        using var pen = new Pen(Accent, 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        PointF? previous = null;
+        for (var i = 0; i < samples.Count; i++)
+        {
+            var value = samples[i];
+            var x = plot.Left + (float)plot.Width * i / Math.Max(1, samples.Count - 1);
+            if (value < 0) { previous = null; continue; }
+            var y = plot.Bottom - (float)plot.Height * Math.Min(1f, value / (float)max);
+            var point = new PointF(x, y);
+            if (previous.HasValue) g.DrawLine(pen, previous.Value, point);
+            previous = point;
+        }
+        using var labelBrush = new SolidBrush(Accent);
+        g.DrawString(max + " ms", labelFont, labelBrush, plot.Left + 2, 1f);
+    }
+}
+
+internal sealed class GradientPanel : Panel
+{
+    public Color TopColor = Color.Black;
+    public Color BottomColor = Color.Black;
+    public GradientPanel()
+    {
+        DoubleBuffered = true;
+        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
+    }
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        var bounds = ClientRectangle;
+        if (bounds.Width <= 0 || bounds.Height <= 0) return;
+        using var brush = new LinearGradientBrush(new Rectangle(0, 0, bounds.Width, Math.Max(2, bounds.Height)), TopColor, BottomColor, 90f);
+        e.Graphics.FillRectangle(brush, bounds);
+    }
+}
+
+internal sealed class PillButton : Button
+{
+    public Color FillTop = Color.FromArgb(96, 162, 255);
+    public Color FillBottom = Color.FromArgb(64, 112, 245);
+    public Color OutlineColor = Color.Transparent;
+    public Color TextColor = Color.White;
+    public bool Primary = true;
+    private bool hover, pressed;
+
+    public PillButton()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0;
+        Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
+        Cursor = Cursors.Hand;
+        UseVisualStyleBackColor = false;
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover = false; pressed = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { pressed = true; Invalidate(); base.OnMouseDown(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { pressed = false; Invalidate(); base.OnMouseUp(e); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var background = new SolidBrush(Parent?.BackColor ?? Color.Transparent)) g.FillRectangle(background, ClientRectangle);
+        var face = new Rectangle(0, 0, Width - 1, Height - 1);
+        var top = Primary ? (hover ? ControlPaint.Light(FillTop, 0.14f) : FillTop) : (hover ? ControlPaint.Light(FillBottom, 0.22f) : FillBottom);
+        var bottom = Primary ? (hover ? ControlPaint.Light(FillBottom, 0.14f) : FillBottom) : (hover ? ControlPaint.Light(FillBottom, 0.22f) : FillBottom);
+        if (pressed) { top = ControlPaint.Dark(top, 0.08f); bottom = ControlPaint.Dark(bottom, 0.08f); }
+        using (var path = MainForm.RoundedPath(face, 12))
+        using (var brush = new LinearGradientBrush(face, top, bottom, 90f))
+            g.FillPath(brush, path);
+        if (OutlineColor.A > 0)
+        {
+            using var path = MainForm.RoundedPath(face, 12);
+            using var pen = new Pen(OutlineColor);
+            g.DrawPath(pen, path);
+        }
+        var flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
+        TextRenderer.DrawText(g, Text, Font, face, TextColor, flags);
+    }
+}
+
+internal enum NavGlyph { Home, Device, Diagnostics, Boost, Network, Assistant, Security }
 
 internal sealed class NavButton : Control
 {
@@ -733,7 +1060,13 @@ internal sealed class NavButton : Control
     {
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
         var back = NavButton.Blend(BaseBack, HoverBack, Active ? Math.Max(hover, 0.55f) : hover);
-        using (var path = MainForm.RoundedPath(new Rectangle(0, 0, Width - 1, Height - 1), 10)) using (var brush = new SolidBrush(back)) g.FillPath(brush, path);
+        using (var path = MainForm.RoundedPath(new Rectangle(0, 0, Width - 1, Height - 1), 12)) using (var brush = new SolidBrush(back)) g.FillPath(brush, path);
+        if (Active || hover > 0.02f)
+        {
+            using var tintPath = MainForm.RoundedPath(new Rectangle(0, 0, Width - 1, Height - 1), 12);
+            using var tint = new SolidBrush(Color.FromArgb(Active ? 34 : (int)(16 * hover), Accent));
+            g.FillPath(tint, tintPath);
+        }
         var barAlpha = Active ? 255 : (int)(110 * hover);
         if (barAlpha > 0) { using var brush = new SolidBrush(Color.FromArgb(barAlpha, Accent)); g.FillRectangle(brush, BarOnRight ? Width - 4 : 0, 9, 4, Height - 18); }
         var iconColor = NavButton.Blend(IdleText, Accent, Active ? 1f : hover);
@@ -791,6 +1124,18 @@ internal static class NavIcons
                 path.AddLine(13.5f, 2.5f, 6f, 13.5f); path.AddLine(6f, 13.5f, 11.5f, 13.5f);
                 path.AddLine(11.5f, 13.5f, 9.5f, 21.5f); path.AddLine(9.5f, 21.5f, 18f, 10.5f);
                 path.AddLine(18f, 10.5f, 12.5f, 10.5f); path.AddLine(12.5f, 10.5f, 13.5f, 2.5f);
+                path.CloseFigure(); g.DrawPath(pen, path);
+                break;
+            case NavGlyph.Network:
+                g.DrawEllipse(pen, 3.5f, 3.5f, 17f, 17f);
+                g.DrawArc(pen, 8.6f, 3.5f, 6.8f, 17f, 90f, 180f);
+                g.DrawLine(pen, 3.5f, 12f, 20.5f, 12f);
+                break;
+            case NavGlyph.Assistant:
+                path.AddLine(12f, 2.5f, 14.2f, 9.2f); path.AddLine(14.2f, 9.2f, 21f, 11.5f);
+                path.AddLine(21f, 11.5f, 14.2f, 13.8f); path.AddLine(14.2f, 13.8f, 12f, 20.5f);
+                path.AddLine(12f, 20.5f, 9.8f, 13.8f); path.AddLine(9.8f, 13.8f, 3f, 11.5f);
+                path.AddLine(3f, 11.5f, 9.8f, 9.2f); path.AddLine(9.8f, 9.2f, 12f, 2.5f);
                 path.CloseFigure(); g.DrawPath(pen, path);
                 break;
             case NavGlyph.Security:
@@ -1025,6 +1370,8 @@ internal sealed class WindowsPerformanceService
             }
         }
         catch (Exception ex) { result.Add(($"Could not change CPU priority: {ex.Message}", $"مش قادر أغيّر أولوية المعالج: {ex.Message}")); }
+        try { result.AddRange(NetworkTuning.Apply(entry.Path, true, true, true, true, true)); }
+        catch (Exception ex) { result.Add(($"Network tuning was skipped: {ex.Message}", $"تحسينات الشبكة اتخطت: {ex.Message}")); }
         if (preferGpu) try
         {
             if (string.IsNullOrWhiteSpace(entry.Path)) { result.Add(("GPU preference skipped because the app path is unavailable.", "تم تخطي تفضيل كرت الشاشة لأن مسار البرنامج غير متاح.")); return result; }
@@ -1053,6 +1400,7 @@ internal sealed class WindowsPerformanceService
         try { RestorePowerPlan(); } catch { }
         try { RestoreCpuScheduling(); } catch { }
         try { RestoreCoreLimit(); } catch { }
+        try { NetworkTuning.Restore(); } catch { }
         snapshot.TargetProcessId = null; snapshot.TargetStartedUtcTicks = null;
         if (snapshot.PowerScheme == null && snapshot.Processes.Count == 0 && snapshot.Gpu.Count == 0 && !snapshot.CoreLimitCaptured && !snapshot.CpuTuningCaptured) try { ClearSnapshot(); } catch { }
     }
