@@ -214,7 +214,7 @@ internal static class NetworkTuning
                 if (SetDword(root, path, "TcpAckFrequency", 1) & SetDword(root, path, "TCPNoDelay", 1)) changed++;
             }
             lines.Add(changed > 0
-                ? ($"Nagle disabled on {changed} adapter(s); small packets now go out immediately.", $"اتقفلت Nagle على {changed} كارت شبكة؛ الباكيتات الصغيرة بقت تخرج فورًا.")
+                ? ($"Nagle values saved on {changed} adapter(s). Windows reads them when the network stack starts, so they take effect after a restart or after the adapter is disabled and enabled again.", $"قيم Nagle اتحفظت على {changed} كارت شبكة. ويندوز بيقراها وقت تشغيل الشبكة، فهي بتشتغل بعد ريستارت أو بعد تعطيل الكارت وتشغيله تاني.")
                 : ("Nagle could not be changed. Run the app as administrator.", "مش قادر أعدّل Nagle. شغّل البرنامج كمسؤول."));
         }
 
@@ -225,7 +225,7 @@ internal static class NetworkTuning
             var a = SetDword(root, SystemProfile, "NetworkThrottlingIndex", unchecked((int)0xFFFFFFFF));
             var b = SetDword(root, SystemProfile, "SystemResponsiveness", 10);
             lines.Add(a && b
-                ? ("Windows network throttling is off and background multimedia no longer starves the game.", "تقييد الشبكة في ويندوز اتقفل، والمالتيميديا في الخلفية مبقتش تاخد من اللعبة.")
+                ? ("Network throttling values saved. Windows reads them at boot, so they apply after a restart.", "قيم تقييد الشبكة اتحفظت. ويندوز بيقراها وقت الإقلاع، فهي بتشتغل بعد ريستارت.")
                 : ("Windows network throttling could not be changed.", "مش قادر أعدّل تقييد الشبكة في ويندوز."));
         }
 

@@ -37,7 +37,7 @@ internal static class AiAdvisor
     public static void SaveKey(string key)
     {
         key = (key ?? "").Trim();
-        if (key.Length < 20) throw new InvalidOperationException("المفتاح قصير جدًا. انسخه كامل من Google AI Studio.");
+        if (key.Length < 20) throw new InvalidOperationException(T("That key is too short. Copy it whole from Google AI Studio.", "المفتاح قصير جدًا. انسخه كامل من Google AI Studio."));
         Directory.CreateDirectory(folder);
         var bytes = Encoding.UTF8.GetBytes(key);
         var protectedBytes = ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser);
@@ -129,6 +129,8 @@ internal static class AiAdvisor
         return sb.ToString();
     }
 
+    private static string T(string en, string ar) => AppLanguage.IsEnglish ? en : ar;
+
     private static string SystemInstruction() =>
         "You are the assistant inside GameLagDoctor, a Windows performance app. " +
         "The user's device data follows. Answer in the language of the question (Egyptian Arabic if it is Arabic), short and concrete. " +
@@ -140,10 +142,10 @@ internal static class AiAdvisor
     public static async Task<string> AskAsync(string question, CancellationToken token)
     {
         var key = LoadKey();
-        if (string.IsNullOrWhiteSpace(key)) throw new InvalidOperationException("مفيش مفتاح محفوظ. حط مفتاح Google AI Studio الأول.");
-        if (RemainingToday() <= 0) throw new InvalidOperationException($"خلصت الـ {DailyFreeLimit} سؤال بتوع النهاردة. الحد بيرجع بكرة، أو فعّل الدفع في حساب جوجل.");
+        if (string.IsNullOrWhiteSpace(key)) throw new InvalidOperationException(T("No saved key. Add your Google AI Studio key first.", "مفيش مفتاح محفوظ. حط مفتاح Google AI Studio الأول."));
+        if (RemainingToday() <= 0) throw new InvalidOperationException(T($"You have used today's {DailyFreeLimit} questions. The limit resets tomorrow, or enable billing on your Google account.", $"خلصت الـ {DailyFreeLimit} سؤال بتوع النهاردة. الحد بيرجع بكرة، أو فعّل الدفع في حساب جوجل."));
 
-        var context = BuildContext();
+        var context = await Task.Run(BuildContext).ConfigureAwait(true);
         var payload = new
         {
             systemInstruction = new { parts = new[] { new { text = SystemInstruction() + "\n\n--- DEVICE DATA ---\n" + context } } },
@@ -159,8 +161,8 @@ internal static class AiAdvisor
             request.Content = new StringContent(body, Encoding.UTF8, "application/json");
             HttpResponseMessage response;
             try { response = await http.SendAsync(request, token).ConfigureAwait(false); }
-            catch (TaskCanceledException) { throw new InvalidOperationException("الطلب خد وقت أطول من المسموح. جرّب تاني، ولو النت ضعيف استنى شوية."); }
-            catch (HttpRequestException) { throw new InvalidOperationException("مفيش اتصال بالإنترنت. اتأكد من الشبكة وجرّب تاني."); }
+            catch (TaskCanceledException) { throw new InvalidOperationException(T("The request took too long. Try again, and give it a moment if your connection is weak.", "الطلب خد وقت أطول من المسموح. جرّب تاني، ولو النت ضعيف استنى شوية.")); }
+            catch (HttpRequestException) { throw new InvalidOperationException(T("No internet connection. Check your network and try again.", "مفيش اتصال بالإنترنت. اتأكد من الشبكة وجرّب تاني.")); }
 
             using (response)
             {
@@ -171,7 +173,7 @@ internal static class AiAdvisor
                 return ExtractAnswer(text);
             }
         }
-        throw new InvalidOperationException("موديلات جوجل مش متاحة على المفتاح ده. اتأكد إن المفتاح من Google AI Studio وإن الـ Generative Language API مفعّل.");
+        throw new InvalidOperationException(T("Google models are not available on this key. Make sure the key is from Google AI Studio and the Generative Language API is enabled.", "موديلات جوجل مش متاحة على المفتاح ده. اتأكد إن المفتاح من Google AI Studio وإن الـ Generative Language API مفعّل."));
     }
 
     private static string ExtractAnswer(string json)
@@ -189,10 +191,10 @@ internal static class AiAdvisor
                 if (answer.Length > 0) return answer;
             }
             if (document.RootElement.TryGetProperty("promptFeedback", out var feedback) && feedback.TryGetProperty("blockReason", out var reason))
-                return "الموديل رفض يجاوب على السؤال ده (" + reason.GetString() + "). جرّب تصيغ السؤال بشكل تاني.";
+                return T("The model declined this question (" + reason.GetString() + "). Try asking it differently.", "الموديل رفض يجاوب على السؤال ده (" + reason.GetString() + "). جرّب تصيغ السؤال بشكل تاني.");
         }
         catch { }
-        return "وصل رد من جوجل بس مش قادر أقرأه. جرّب تاني.";
+        return T("Google replied but the answer could not be read. Try again.", "وصل رد من جوجل بس مش قادر أقرأه. جرّب تاني.");
     }
 
     private static string Explain(HttpStatusCode status, string body)
@@ -201,13 +203,13 @@ internal static class AiAdvisor
         return status switch
         {
             HttpStatusCode.BadRequest when detail.Contains("API_KEY_INVALID", StringComparison.OrdinalIgnoreCase) || detail.Contains("API key not valid", StringComparison.OrdinalIgnoreCase)
-                => "المفتاح مش صحيح. امسحه من الإعدادات وحط مفتاح جديد من Google AI Studio.",
-            HttpStatusCode.BadRequest => "الطلب مرفوض من جوجل. جرّب تصيغ السؤال بشكل تاني. (" + detail + ")",
-            HttpStatusCode.Forbidden => "المفتاح مش مفعّل أو محتاج تحقق. افتح Google AI Studio واتأكد إن المفتاح شغال.",
-            HttpStatusCode.TooManyRequests => "عدّيت الحد المسموح على المفتاح ده. استنى دقيقة وجرّب، أو استخدم مفتاح تاني.",
-            HttpStatusCode.Unauthorized => "جوجل رفضت المفتاح. امسحه وحط واحد جديد.",
-            HttpStatusCode.ServiceUnavailable => "خدمة جوجل مشغولة دلوقتي. جرّب بعد شوية.",
-            _ => $"جوجل رجّعت خطأ ({(int)status}). جرّب تاني، ولو استمر امسح المفتاح وحط واحد جديد."
+                => T("The key is not valid. Remove it and paste a new one from Google AI Studio.", "المفتاح مش صحيح. امسحه من الإعدادات وحط مفتاح جديد من Google AI Studio."),
+            HttpStatusCode.BadRequest => T("Google rejected the request. Try rephrasing the question. (" + detail + ")", "الطلب مرفوض من جوجل. جرّب تصيغ السؤال بشكل تاني. (" + detail + ")"),
+            HttpStatusCode.Forbidden => T("The key is not enabled or needs verification. Open Google AI Studio and check that it works.", "المفتاح مش مفعّل أو محتاج تحقق. افتح Google AI Studio واتأكد إن المفتاح شغال."),
+            HttpStatusCode.TooManyRequests => T("You hit the rate limit for this key. Wait a minute and try again, or use another key.", "عدّيت الحد المسموح على المفتاح ده. استنى دقيقة وجرّب، أو استخدم مفتاح تاني."),
+            HttpStatusCode.Unauthorized => T("Google rejected the key. Remove it and paste a new one.", "جوجل رفضت المفتاح. امسحه وحط واحد جديد."),
+            HttpStatusCode.ServiceUnavailable => T("Google is busy right now. Try again in a moment.", "خدمة جوجل مشغولة دلوقتي. جرّب بعد شوية."),
+            _ => $"Google returned an error ({(int)status}). Try again, and if it keeps happening remove the key and paste a new one."
         };
     }
 }

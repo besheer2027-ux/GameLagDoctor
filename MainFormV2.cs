@@ -478,23 +478,35 @@ public sealed class MainForm : Form
         var answer = Report(string.Empty, 320);
         AddContent(ask, answer);
         var askRow = ButtonRow();
-        var analyze = Action(L("Analyse my PC", "حلّل جهازي"), async () =>
+        Button analyze = null!;
+        Button askButton = null!;
+        void RefreshHead() => head.Text = string.Format(L("Key {0}  ·  {1} of {2} questions left today", "المفتاح {0}  ·  باقي {1} من {2} سؤال النهاردة"), AiAdvisor.MaskedKey(), AiAdvisor.RemainingToday(), AiAdvisor.DailyFreeLimit);
+        async Task RunAsk(string prompt)
         {
+            analyze.Enabled = false; askButton.Enabled = false;
             answer.Text = L("Thinking…", "بيفكر…");
-            try { answer.Text = await AiAdvisor.AskAsync(L("Analyse this device and give me the five highest-impact, safe actions to make it faster and smoother, each tied to a real number from the data.", "حلّل الجهاز ده وقوللي أهم 5 حاجات آمنة بتفرق في السرعة والسلاسة، وكل واحدة مربوطة برقم حقيقي من البيانات."), CancellationToken.None); }
+            UseWaitCursor = true;
+            try { answer.Text = await AiAdvisor.AskAsync(prompt, CancellationToken.None); }
             catch (Exception ex) { answer.Text = ex.Message; }
-            head.Text = string.Format(L("Key {0}  ·  {1} of {2} questions left today", "المفتاح {0}  ·  باقي {1} من {2} سؤال النهاردة"), AiAdvisor.MaskedKey(), AiAdvisor.RemainingToday(), AiAdvisor.DailyFreeLimit);
+            finally { analyze.Enabled = true; askButton.Enabled = true; UseWaitCursor = false; RefreshHead(); }
+        }
+        analyze = Action(L("Analyse my PC", "حلّل جهازي"), async () =>
+        {
+            await RunAsk(L("Analyse this device and give me the five highest-impact, safe actions to make it faster and smoother, each tied to a real number from the data.", "حلّل الجهاز ده وقوللي أهم 5 حاجات آمنة بتفرق في السرعة والسلاسة، وكل واحدة مربوطة برقم حقيقي من البيانات."));
         });
         askRow.Controls.Add(analyze);
-        askRow.Controls.Add(SecondaryAction(L("Ask", "اسأل"), async () =>
+        askButton = SecondaryAction(L("Ask", "اسأل"), async () =>
         {
             if (string.IsNullOrWhiteSpace(question.Text)) { answer.Text = L("Type a question first.", "اكتب سؤال الأول."); return; }
-            answer.Text = L("Thinking…", "بيفكر…");
-            try { answer.Text = await AiAdvisor.AskAsync(question.Text, CancellationToken.None); }
+            await RunAsk(question.Text);
+        });
+        askRow.Controls.Add(askButton);
+        askRow.Controls.Add(SecondaryAction(L("What will be sent?", "هيتبعت إيه؟"), async () =>
+        {
+            answer.Text = L("Reading the report…", "بقرأ التقرير…");
+            try { answer.Text = await Task.Run(AiAdvisor.BuildContext); }
             catch (Exception ex) { answer.Text = ex.Message; }
-            head.Text = string.Format(L("Key {0}  ·  {1} of {2} questions left today", "المفتاح {0}  ·  باقي {1} من {2} سؤال النهاردة"), AiAdvisor.MaskedKey(), AiAdvisor.RemainingToday(), AiAdvisor.DailyFreeLimit);
         }));
-        askRow.Controls.Add(SecondaryAction(L("What will be sent?", "هيتبعت إيه؟"), () => { answer.Text = AiAdvisor.BuildContext(); }));
         askRow.Controls.Add(SecondaryAction(L("Remove key", "امسح المفتاح"), () =>
         {
             AiAdvisor.ClearKey();
