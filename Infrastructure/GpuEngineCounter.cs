@@ -54,7 +54,9 @@ public sealed class GpuEngineCounter : IDisposable
             uint size = 0;
             uint count = 0;
             var status = PdhGetFormattedCounterArray(counter, PdhFormatDouble, ref size, out count, IntPtr.Zero);
-            if (status == PdhNoData) return 0;
+            // No data is not zero: with no engine instances there is nothing to report, and a
+            // zero here would read on the page as "the GPU is idle" rather than "unknown".
+            if (status == PdhNoData) return null;
             if (status != PdhMoreData || size == 0) return null;
 
             var buffer = Marshal.AllocHGlobal((int)size);
@@ -65,6 +67,7 @@ public sealed class GpuEngineCounter : IDisposable
 
                 var itemSize = Marshal.SizeOf<PdhCounterValueItem>();
                 var total = 0.0;
+                var matched = 0;
                 for (var index = 0; index < count; index++)
                 {
                     var item = Marshal.PtrToStructure<PdhCounterValueItem>(buffer + index * itemSize);
@@ -72,7 +75,10 @@ public sealed class GpuEngineCounter : IDisposable
                     var name = Marshal.PtrToStringUni(item.Name) ?? string.Empty;
                     if (processId is int pid && !name.Contains("pid_" + pid + "_", StringComparison.OrdinalIgnoreCase)) continue;
                     total += item.Value.DoubleValue;
+                    matched++;
                 }
+                // A process we were told to follow that has no engine instance is unknown, not 0%.
+                if (matched == 0) return null;
                 return Math.Clamp(total, 0, 100);
             }
             finally

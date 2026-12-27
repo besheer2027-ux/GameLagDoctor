@@ -463,5 +463,6 @@
   "LatencyCountersMissing": "counters unavailable",
   "LatencyTimerFailed": "The timer resolution could not be raised, so a 1 ms wait was not really 1 ms. The delay numbers are shown but not judged.",
   "LatencyShareValue": "{0:0.0}%",
-  "LatencyShareUnknown": "not readable on this machine"
+  "LatencyShareUnknown": "not readable on this machine",
+  "CaptureExitedWithCode": "The capture process stopped with exit code {0}."
 }

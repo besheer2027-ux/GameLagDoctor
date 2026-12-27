@@ -32,6 +32,10 @@ public sealed class FrameCaptureService : IDisposable
     /// <summary>Time constant of the short average on the headline rate.</summary>
     private const double SmoothingMs = 250;
 
+    /// <summary>Frametimes are counted into 0.05 ms buckets for the session percentiles.</summary>
+    private const double HistogramBucketMs = 0.05;
+    private const int HistogramBuckets = 4000;
+
     private readonly object gate = new();
     private readonly IProcessRunner runner;
     private readonly SystemMetricsService metrics;
@@ -125,7 +129,7 @@ public sealed class FrameCaptureService : IDisposable
             };
             process.OutputDataReceived += (_, e) => { if (e.Data is not null) OnLine(e.Data); };
             process.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) OnErrorLine(e.Data!); };
-            process.Exited += (_, _) => OnExited();
+            process.Exited += (_, _) => OnExited(process);
             process.Start();
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
@@ -281,7 +285,7 @@ public sealed class FrameCaptureService : IDisposable
         lock (gate)
         {
             var top = samplesByApp.OrderByDescending(pair => pair.Value.Count).FirstOrDefault();
-            if (top.Value is null || top.Value.All.Count == 0) return;
+            if (top.Value is null || top.Value.Count == 0) return;
 
             application = top.Key;
             var samples = top.Value;
@@ -304,17 +308,15 @@ public sealed class FrameCaptureService : IDisposable
 
             if (DateTime.UtcNow - statsComputedAt >= PercentileInterval)
             {
-                var sorted = samples.All.ToArray();
-                Array.Sort(sorted);
-                var count = sorted.Length;
-                var average = 0.0;
-                foreach (var value in sorted) average += value;
-                sessionAverageMs = count > 0 ? average / count : 0;
-                var onePercent = Percentile(sorted, 0.99);
-                var pointOnePercent = Percentile(sorted, 0.999);
-                sessionOnePercentFps = onePercent > 0 ? 1000.0 / onePercent : 0;
-                sessionPointOnePercentFps = pointOnePercent > 0 ? 1000.0 / pointOnePercent : 0;
-                sessionWorstMs = count > 0 ? sorted[^1] : 0;
+                // Percentiles come from a frametime histogram rather than from sorting every
+                // frame of the session: the old sort grew without limit (hundreds of thousands
+                // of doubles after an hour at high frame rates) and stalled the UI thread for
+                // tens of milliseconds once a second. The histogram is exact for the count,
+                // average and worst, and within 0.025 ms for the percentiles.
+                sessionAverageMs = samples.Count > 0 ? samples.Sum / samples.Count : 0;
+                sessionOnePercentFps = FpsAtPercentile(samples, 0.99);
+                sessionPointOnePercentFps = FpsAtPercentile(samples, 0.999);
+                sessionWorstMs = samples.Worst;
                 statsComputedAt = DateTime.UtcNow;
             }
 
@@ -333,7 +335,7 @@ public sealed class FrameCaptureService : IDisposable
             smoothedAt = DateTime.UtcNow;
 
             cachedStats = new FrameStats(
-                samples.All.Count,
+                samples.Count,
                 windowCount,
                 liveFps,
                 smoothedFps,
@@ -344,12 +346,25 @@ public sealed class FrameCaptureService : IDisposable
         }
     }
 
-    /// <summary>Nearest-rank percentile on an already sorted array: the frame time the slowest (1-p) share exceeded.</summary>
-    private static double Percentile(double[] sorted, double percentile)
+    /// <summary>
+    /// The frame rate at a percentile of the frametime histogram: the frame time that the
+    /// slowest (1-p) share of frames exceeded, to the nearest 0.05 ms bucket.
+    /// </summary>
+    private static double FpsAtPercentile(AppSamples samples, double percentile)
     {
-        if (sorted.Length == 0) return 0;
-        var rank = (int)Math.Ceiling(percentile * sorted.Length) - 1;
-        return sorted[Math.Clamp(rank, 0, sorted.Length - 1)];
+        if (samples.Count == 0) return 0;
+        var target = percentile * samples.Count;
+        var cumulative = 0;
+        for (var index = 0; index < HistogramBuckets; index++)
+        {
+            cumulative += samples.Histogram[index];
+            if (cumulative >= target)
+            {
+                var frameTimeMs = (index + 0.5) * HistogramBucketMs;
+                return frameTimeMs > 0 ? 1000.0 / frameTimeMs : 0;
+            }
+        }
+        return samples.Worst > 0 ? 1000.0 / samples.Worst : 0;
     }
 
     private void OnLine(string line)
@@ -359,7 +374,9 @@ public sealed class FrameCaptureService : IDisposable
 
         if (!headerRead)
         {
-            if (fields.Count > 2 && fields[0].Trim().Trim('"').Equals("Application", StringComparison.OrdinalIgnoreCase)) ReadHeader(fields);
+            // A byte-order mark on the first line would hide the header and silently leave the
+            // parser with no columns at all, so it is stripped before the comparison.
+            if (fields.Count > 2 && CleanField(fields[0]).Equals("Application", StringComparison.OrdinalIgnoreCase)) ReadHeader(fields);
             return;
         }
         if (frameTimeColumn < 0 || frameTimeColumn >= fields.Count) return;
@@ -383,7 +400,9 @@ public sealed class FrameCaptureService : IDisposable
             }
             if (rowProcessId > 0) samples.ProcessId = rowProcessId;
             samples.ElapsedMs += frameTimeMs;
-            samples.All.Add(frameTimeMs);
+            samples.Sum += frameTimeMs;
+            if (frameTimeMs > samples.Worst) samples.Worst = frameTimeMs;
+            samples.Histogram[Math.Clamp((int)(frameTimeMs / HistogramBucketMs), 0, HistogramBuckets - 1)]++;
             samples.Window.Add(new FrameTick(samples.ElapsedMs, frameTimeMs));
             samples.Chart.Enqueue(new FramePoint(samples.ElapsedMs, frameTimeMs));
             while (samples.Chart.Count > ChartPoints) samples.Chart.Dequeue();
@@ -401,7 +420,7 @@ public sealed class FrameCaptureService : IDisposable
     {
         for (var index = 0; index < fields.Count; index++)
         {
-            var name = fields[index].Trim().Trim('"');
+            var name = CleanField(fields[index]);
             if (name.Equals("Application", StringComparison.OrdinalIgnoreCase)) applicationColumn = index;
             else if (name.Equals("ProcessID", StringComparison.OrdinalIgnoreCase)) processColumn = index;
             else if (name.Equals("MsBetweenPresents", StringComparison.OrdinalIgnoreCase)) frameTimeColumn = index;
@@ -414,16 +433,35 @@ public sealed class FrameCaptureService : IDisposable
         lock (gate) lastErrorLine = line.Trim();
     }
 
-    private void OnExited()
+    /// <summary>
+    /// PresentMon exiting is not a failure by itself: it exits on its own when the game closes,
+    /// and it writes warnings to stderr during a perfectly good capture. Only a non-zero exit
+    /// code is reported as a failure, so a warning can no longer turn a good capture into a red
+    /// error line.
+    /// </summary>
+    private void OnExited(Process process)
     {
+        var exitCode = 0;
+        try { exitCode = process.ExitCode; } catch { }
+
         lock (gate)
         {
             presentMon = null;
-            if (lastErrorLine is not null && state is not CaptureState.Idle)
+            if (state is CaptureState.Idle) return;
+
+            if (exitCode != 0)
             {
                 state = CaptureState.Failed;
-                statusKey = nameof(S.CaptureFailed);
-                statusArgs = new object?[] { lastErrorLine };
+                if (lastErrorLine is not null)
+                {
+                    statusKey = nameof(S.CaptureFailed);
+                    statusArgs = new object?[] { lastErrorLine };
+                }
+                else
+                {
+                    statusKey = nameof(S.CaptureExitedWithCode);
+                    statusArgs = new object?[] { exitCode };
+                }
             }
             else if (state is not CaptureState.Failed)
             {
@@ -432,6 +470,9 @@ public sealed class FrameCaptureService : IDisposable
             }
         }
     }
+
+    /// <summary>A CSV field without quotes, stray whitespace or a byte-order mark.</summary>
+    private static string CleanField(string field) => field.Trim().Trim('"').Trim('\uFEFF').Trim();
 
     /// <summary>CSV fields, honouring quoted values; PresentMon writes plain fields but app names can be odd.</summary>
     private static List<string> SplitCsv(string line)
@@ -459,7 +500,9 @@ public sealed class FrameCaptureService : IDisposable
 
     private sealed class AppSamples
     {
-        public List<double> All { get; } = new();
+        public int[] Histogram { get; } = new int[HistogramBuckets];
+        public double Sum { get; set; }
+        public double Worst { get; set; }
         public List<FrameTick> Window { get; } = new();
         public Queue<FramePoint> Chart { get; } = new();
         public int Count { get; set; }

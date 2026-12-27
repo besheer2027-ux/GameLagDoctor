@@ -463,5 +463,6 @@
   "LatencyCountersMissing": "العدادات مش متاحة",
   "LatencyTimerFailed": "دقة المؤقت مش اتظبطت، فالانتظار مش ١ مللي ثانية فعلاً. الأرقام معروضة بس مش محكوم عليها.",
   "LatencyShareValue": "{0:0.0}%",
-  "LatencyShareUnknown": "مش مقروء على الجهاز ده"
+  "LatencyShareUnknown": "مش مقروء على الجهاز ده",
+  "CaptureExitedWithCode": "عملية التسجيل وقفت برقم خطأ {0}."
 }

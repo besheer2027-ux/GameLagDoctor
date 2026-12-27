@@ -472,4 +472,5 @@ public static class S
     public static string LatencyTimerFailed => Loc.T("LatencyTimerFailed");
     public static string LatencyShareValue => Loc.T("LatencyShareValue");
     public static string LatencyShareUnknown => Loc.T("LatencyShareUnknown");
+    public static string CaptureExitedWithCode => Loc.T("CaptureExitedWithCode");
 }

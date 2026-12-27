@@ -9,9 +9,17 @@ public sealed class SystemMetricsService
     private ulong previousIdle;
     private ulong previousKernel;
     private ulong previousUser;
+    private SystemMetrics last = new(0, 0);
+    private DateTime lastSampleAt = DateTime.MinValue;
 
     public SystemMetrics Read()
     {
+        // The CPU figure is a delta since the previous call, and two callers ask at different
+        // rates (the dashboard once a second, the live monitor thirty times a second). Sharing
+        // that state made each caller's number an artefact of whoever happened to call last, so
+        // the reading is held for a short interval and everyone sees the same stable figure.
+        if (DateTime.UtcNow - lastSampleAt < TimeSpan.FromMilliseconds(400)) return last;
+
         double cpu = 0;
         if (NativeMethods.GetSystemTimes(out var idle, out var kernel, out var user))
         {
@@ -25,7 +33,9 @@ public sealed class SystemMetricsService
 
         var memory = new MemoryStatus();
         NativeMethods.GlobalMemoryStatusEx(memory);
-        return new SystemMetrics(cpu, memory.MemoryLoad);
+        last = new SystemMetrics(cpu, memory.MemoryLoad);
+        lastSampleAt = DateTime.UtcNow;
+        return last;
     }
 
     public MemoryStatus ReadMemory()
