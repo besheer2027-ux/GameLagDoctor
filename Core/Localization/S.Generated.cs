@@ -424,4 +424,19 @@ public static class S
     public static string FrameTimeChartCaptionWithRefresh => Loc.T("FrameTimeChartCaptionWithRefresh");
     public static string FrameTimeChartCaptionNoRefresh => Loc.T("FrameTimeChartCaptionNoRefresh");
     public static string PercentOfRefresh => Loc.T("PercentOfRefresh");
+    public static string FramesCapturedTarget => Loc.T("FramesCapturedTarget");
+    public static string FramesCapturedAny => Loc.T("FramesCapturedAny");
+    public static string AnyApplication => Loc.T("AnyApplication");
+    public static string NoFramesFromTarget => Loc.T("NoFramesFromTarget");
+    public static string MachineNowTitle => Loc.T("MachineNowTitle");
+    public static string MachineNowIntro => Loc.T("MachineNowIntro");
+    public static string MachineWaiting => Loc.T("MachineWaiting");
+    public static string MachineCapturing => Loc.T("MachineCapturing");
+    public static string MachineCapturingNoFrames => Loc.T("MachineCapturingNoFrames");
+    public static string ProcessWithPid => Loc.T("ProcessWithPid");
+    public static string MachineTopCpu => Loc.T("MachineTopCpu");
+    public static string MachineTopMemory => Loc.T("MachineTopMemory");
+    public static string MachineReading => Loc.T("MachineReading");
+    public static string ProcessCpuEntry => Loc.T("ProcessCpuEntry");
+    public static string ProcessMemoryEntry => Loc.T("ProcessMemoryEntry");
 }

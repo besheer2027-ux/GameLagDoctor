@@ -32,6 +32,7 @@ public sealed class AppServices
     public DefenderService Defender { get; }
     public FrameCaptureService Frames { get; }
     public DisplayRefreshService Display { get; }
+    public ProcessActivityService Machine { get; }
 
     private AppServices()
     {
@@ -54,6 +55,7 @@ public sealed class AppServices
         Defender = new DefenderService(Processes);
         Frames = new FrameCaptureService(Processes, Metrics);
         Display = new DisplayRefreshService(new DisplayRefreshReader());
+        Machine = new ProcessActivityService();
     }
 
     /// <summary>Restores the saved language before the first window is built.</summary>

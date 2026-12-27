@@ -9,12 +9,47 @@ public sealed partial class MainForm
     private Label? captureStateLabel;
     private Button? captureToggle;
     private Label? captureStatusLabel, fpsValue, fpsFoot, onePercentValue, pointOnePercentValue, averageValue, bottleneckValue, gpuNoteLabel;
-    private Label? displayLabel, chartCaption;
+    private Label? displayLabel, chartCaption, framesLabel;
+    private Label? machineCaptureLabel, machineCpuLabel, machineMemoryLabel;
     private FrametimeChart? frametimeChart;
     private Action? liveMonitorRefresh;
 
     private void BuildLiveMonitor(FlowLayoutPanel body)
     {
+        var machine = Card(S.MachineNowTitle);
+        AddParagraph(machine, S.MachineNowIntro);
+        machineCaptureLabel = new Label
+        {
+            Text = "",
+            AutoSize = true,
+            Font = new Font("Segoe UI", 12, FontStyle.Bold),
+            ForeColor = MainText,
+            MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0),
+            Margin = new Padding(0, 2, 0, 8)
+        };
+        AddContent(machine, machineCaptureLabel);
+        machineCpuLabel = new Label
+        {
+            Text = "",
+            AutoSize = true,
+            ForeColor = SecondaryText,
+            Font = new Font("Segoe UI", 10.5f),
+            MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0),
+            Margin = new Padding(0, 0, 0, 6)
+        };
+        AddContent(machine, machineCpuLabel);
+        machineMemoryLabel = new Label
+        {
+            Text = "",
+            AutoSize = true,
+            ForeColor = SecondaryText,
+            Font = new Font("Segoe UI", 10.5f),
+            MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0),
+            Margin = new Padding(0, 0, 0, 10)
+        };
+        AddContent(machine, machineMemoryLabel);
+        body.Controls.Add(machine);
+
         var capture = Card(S.FrameCaptureCardTitle);
         AddParagraph(capture, S.FrameCaptureIntro);
 
@@ -39,6 +74,17 @@ public sealed partial class MainForm
             Margin = new Padding(0, 0, 0, 6)
         };
         AddContent(capture, displayLabel);
+
+        framesLabel = new Label
+        {
+            Text = "",
+            AutoSize = true,
+            ForeColor = SecondaryText,
+            Font = new Font("Segoe UI", 10.5f),
+            MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0),
+            Margin = new Padding(0, 0, 0, 6)
+        };
+        AddContent(capture, framesLabel);
 
         captureStatusLabel = new Label
         {
@@ -142,7 +188,8 @@ public sealed partial class MainForm
         else
         {
             var target = services.Performance.IsActive ? services.Performance.TargetProcessId : null;
-            if (!services.Frames.Start(target, out var errorKey, out var errorArgs))
+            var targetName = services.Performance.IsActive ? services.Performance.TargetName : null;
+            if (!services.Frames.Start(target, targetName, out var errorKey, out var errorArgs))
                 services.Frames.ReportStartFailure(errorKey ?? nameof(S.CaptureFailed), errorArgs);
         }
         RefreshLiveMonitor();
@@ -189,7 +236,16 @@ public sealed partial class MainForm
         }
         captureToggle.Invalidate();
 
+        RefreshMachineNow(snapshot);
         if (captureStatusLabel is not null) captureStatusLabel.Text = DescribeStatus(snapshot);
+        if (framesLabel is not null)
+        {
+            framesLabel.Text = snapshot.IsCapturing || snapshot.Frames.HasFrames
+                ? snapshot.Targeted
+                    ? Loc.Format(S.FramesCapturedTarget, snapshot.Frames.FrameCount, snapshot.Application ?? S.CaptureWaitingForGame, snapshot.ApplicationProcessId > 0 ? snapshot.ApplicationProcessId : snapshot.TargetProcessId)
+                    : Loc.Format(S.FramesCapturedAny, snapshot.Frames.FrameCount, snapshot.Application ?? S.AnyApplication)
+                : string.Empty;
+        }
 
         var frames = snapshot.Frames;
         if (fpsValue is not null) fpsValue.Text = frames.HasFrames ? Loc.Format(S.FpsValue, frames.Fps) : S.NoReadingYet;
@@ -206,6 +262,56 @@ public sealed partial class MainForm
         if (bottleneckValue is not null) bottleneckValue.Text = DescribeBottleneck(snapshot.Bottleneck);
         if (gpuNoteLabel is not null) gpuNoteLabel.Visible = snapshot.GpuPercent is null;
     }
+
+    /// <summary>
+    /// The "what is running right now" block: the process the frames come from, and the busiest
+    /// processes by CPU and memory as the machine reports them. Nothing is filled in when a
+    /// reading is missing; the line says it is still reading instead.
+    /// </summary>
+    private void RefreshMachineNow(LiveMonitorSnapshot snapshot)
+    {
+        if (machineCaptureLabel is not null)
+        {
+            if (!snapshot.IsCapturing)
+            {
+                machineCaptureLabel.Text = S.MachineWaiting;
+            }
+            else if (snapshot.Application is string app)
+            {
+                var name = snapshot.ApplicationProcessId > 0
+                    ? Loc.Format(S.ProcessWithPid, app, snapshot.ApplicationProcessId)
+                    : app;
+                machineCaptureLabel.Text = snapshot.Frames.FramesInWindow > 0
+                    ? Loc.Format(S.MachineCapturing, name, Loc.Format(S.FpsValue, snapshot.Frames.Fps))
+                    : Loc.Format(S.MachineCapturingNoFrames, name);
+            }
+            else
+            {
+                machineCaptureLabel.Text = S.CaptureWaiting;
+            }
+        }
+
+        var activity = services.Machine.Current;
+        if (machineCpuLabel is not null)
+        {
+            machineCpuLabel.Text = activity.HasCpu
+                ? Loc.Format(S.MachineTopCpu, JoinProcesses(activity.TopCpu, entry => Loc.Format(S.ProcessCpuEntry, entry.Name, entry.CpuPercent)))
+                : S.MachineReading;
+        }
+        if (machineMemoryLabel is not null)
+        {
+            machineMemoryLabel.Text = activity.TopMemory.Count > 0
+                ? Loc.Format(S.MachineTopMemory, JoinProcesses(activity.TopMemory, entry => Loc.Format(S.ProcessMemoryEntry, entry.Name, DescribeMemory(entry.MemoryMb))))
+                : S.MachineReading;
+        }
+    }
+
+    private static string JoinProcesses(IReadOnlyList<LiveProcessSample> entries, Func<LiveProcessSample, string> render)
+        => string.Join(" · ", entries.Select(render));
+
+    private static string DescribeMemory(double megabytes) => megabytes >= 1024
+        ? (megabytes / 1024.0).ToString("0.0") + " GB"
+        : megabytes.ToString("0") + " MB";
 
     private static string DescribeStatus(LiveMonitorSnapshot snapshot)
     {

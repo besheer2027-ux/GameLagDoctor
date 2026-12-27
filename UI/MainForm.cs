@@ -101,6 +101,7 @@ public sealed partial class MainForm : Form
             liveTimer.Stop(); motionTimer.Stop(); uiTimer.Stop(); monitorTimer.Stop();
             liveTimer.Dispose(); motionTimer.Dispose(); uiTimer.Dispose(); monitorTimer.Dispose();
             try { services.Frames.Stop(); } catch { }
+            try { services.Machine.Stop(); } catch { }
             services.Performance.Restore();
         };
     }
@@ -375,7 +376,16 @@ public sealed partial class MainForm : Form
         if (page == "network") try { networkStateRefresh?.Invoke(); } catch { }
         if (page == "boost") try { sessionStateRefresh?.Invoke(); } catch { }
         monitorTimer.Enabled = page == "live";
-        if (page == "live") try { liveMonitorRefresh?.Invoke(); } catch { }
+        if (page == "live")
+        {
+            // The machine readout only needs to run while its page is on screen.
+            try { services.Machine.Start(); } catch { }
+            try { liveMonitorRefresh?.Invoke(); } catch { }
+        }
+        else
+        {
+            try { services.Machine.Stop(); } catch { }
+        }
     }
 
     private FlowLayoutPanel PageFlow() => new()

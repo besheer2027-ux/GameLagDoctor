@@ -8,8 +8,14 @@ namespace GameLagDoctor.Services;
 
 /// <summary>
 /// Runs the bundled PresentMon console application and turns its frame stream into numbers.
-/// PresentMon is a separate, signed executable: we never link to it, we check its signature
-/// before starting it, and we stop it when capture stops.
+///
+/// Two things about PresentMon 2.6.1 shape this class, both checked against its own source at
+/// the pinned tag rather than assumed:
+/// 1. It writes CSV rows with fwprintf and only flushes the header, so rows reach us in buffer
+///    sized bursts (about 4 KB, roughly a third of a second of frames). A live rate therefore
+///    has to be computed from the frame timestamps PresentMon reports, not from arrival times.
+/// 2. MsBetweenPresents is the time since the previous present, so a running sum of it is a
+///    reliable frame clock even if the CSV's own time column is missing.
 /// </summary>
 public sealed class FrameCaptureService : IDisposable
 {
@@ -17,12 +23,11 @@ public sealed class FrameCaptureService : IDisposable
     private const string SessionName = "GameLagDoctor";
 
     private const int ChartPoints = 240;
-
-    /// <summary>PresentMon may also drop a CSV next to itself; it goes here and the folder is removed on stop.</summary>
-    private static string CaptureFolder => Path.Combine(Path.GetTempPath(), "GameLagDoctor", "capture");
-    private static readonly TimeSpan StatsInterval = TimeSpan.FromMilliseconds(400);
+    private const double LiveWindowMs = 1000;
+    private static readonly TimeSpan PercentileInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan GpuInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan AttachTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan NoFramesWarning = TimeSpan.FromSeconds(4);
 
     private readonly object gate = new();
     private readonly IProcessRunner runner;
@@ -35,7 +40,9 @@ public sealed class FrameCaptureService : IDisposable
     private string? statusKey;
     private object?[] statusArgs = Array.Empty<object?>();
     private string? application;
-    private int? targetProcessId;
+    private int applicationProcessId;
+    private int targetProcessId;
+    private bool targeted;
     private string? lastErrorLine;
     private DateTime startedAt = DateTime.MinValue;
 
@@ -44,7 +51,7 @@ public sealed class FrameCaptureService : IDisposable
 
     private FrameStats cachedStats = FrameStats.Empty;
     private DateTime statsComputedAt = DateTime.MinValue;
-    private bool statsDirty;
+    private double sessionOnePercentFps, sessionPointOnePercentFps, sessionAverageMs, sessionWorstMs;
     private double? cachedGpu;
     private DateTime gpuSampledAt = DateTime.MinValue;
 
@@ -59,6 +66,8 @@ public sealed class FrameCaptureService : IDisposable
         get { lock (gate) return state is CaptureState.Starting or CaptureState.WaitingForFrames or CaptureState.Capturing; }
     }
 
+    public bool GpuAvailable => gpu.IsAvailable;
+
     /// <summary>Puts a start failure where the Live Monitor reads its status, so it survives the next refresh.</summary>
     public void ReportStartFailure(string key, object?[] args)
     {
@@ -70,10 +79,8 @@ public sealed class FrameCaptureService : IDisposable
         }
     }
 
-    public bool GpuAvailable => gpu.IsAvailable;
-
     /// <summary>Starts PresentMon. Returns false with a message key when it could not start.</summary>
-    public bool Start(int? processId, out string? errorKey, out object?[] errorArgs)
+    public bool Start(int? processId, string? processName, out string? errorKey, out object?[] errorArgs)
     {
         errorKey = null;
         errorArgs = Array.Empty<object?>();
@@ -121,17 +128,19 @@ public sealed class FrameCaptureService : IDisposable
             lock (gate)
             {
                 presentMon = process;
-                targetProcessId = processId;
+                targetProcessId = processId ?? 0;
+                targeted = processId.HasValue;
+                application = processName;
+                applicationProcessId = processId ?? 0;
                 state = CaptureState.Starting;
                 statusKey = null;
                 statusArgs = Array.Empty<object?>();
                 lastErrorLine = null;
-                application = null;
                 startedAt = DateTime.UtcNow;
                 samplesByApp.Clear();
                 cachedStats = FrameStats.Empty;
-                statsDirty = false;
                 statsComputedAt = DateTime.MinValue;
+                sessionOnePercentFps = sessionPointOnePercentFps = sessionAverageMs = sessionWorstMs = 0;
                 headerRead = false;
                 applicationColumn = processColumn = frameTimeColumn = -1;
             }
@@ -155,7 +164,9 @@ public sealed class FrameCaptureService : IDisposable
             if (state != CaptureState.Failed) state = CaptureState.Idle;
             statusKey = null;
             application = null;
-            targetProcessId = null;
+            applicationProcessId = 0;
+            targetProcessId = 0;
+            targeted = false;
         }
 
         if (process is not null)
@@ -176,39 +187,54 @@ public sealed class FrameCaptureService : IDisposable
         try { if (Directory.Exists(CaptureFolder)) Directory.Delete(CaptureFolder, true); } catch { }
     }
 
+    /// <summary>PresentMon may also drop a CSV next to itself; it goes here and the folder is removed on stop.</summary>
+    private static string CaptureFolder => Path.Combine(Path.GetTempPath(), "GameLagDoctor", "capture");
+
     public LiveMonitorSnapshot Snapshot()
     {
-        RecomputeIfNeeded();
+        RecomputeStats();
 
         string? localStatusKey;
         object?[] localStatusArgs;
         CaptureState localState;
         string? localApplication;
+        int localApplicationProcessId;
         FrameStats frames;
-        int? pid;
+        int localTarget;
+        bool localTargeted;
         DateTime localStartedAt;
         List<double> recent;
 
         lock (gate)
         {
+            // A target that never presented anything is the one case that looks like a dead page.
+            if (state == CaptureState.Starting && DateTime.UtcNow - startedAt > AttachTimeout)
+            {
+                state = CaptureState.WaitingForFrames;
+            }
+            if (state == CaptureState.WaitingForFrames && targeted && DateTime.UtcNow - startedAt > NoFramesWarning)
+            {
+                statusKey = nameof(S.NoFramesFromTarget);
+                statusArgs = new object?[] { application ?? string.Empty };
+            }
+
             localState = state;
             localStatusKey = statusKey;
             localStatusArgs = statusArgs;
             localApplication = application;
+            localApplicationProcessId = applicationProcessId;
             frames = cachedStats;
-            pid = targetProcessId;
+            localTarget = targetProcessId;
+            localTargeted = targeted;
             localStartedAt = startedAt;
             recent = application is not null && samplesByApp.TryGetValue(application, out var samples)
                 ? samples.Recent.ToList()
                 : new List<double>();
-
-            if (localState == CaptureState.Starting && DateTime.UtcNow - localStartedAt > AttachTimeout)
-                state = CaptureState.WaitingForFrames;
         }
 
         var cpu = 0.0;
         try { cpu = metrics.Read().CpuPercent; } catch { }
-        var gpuPercent = ReadGpu(pid);
+        var gpuPercent = ReadGpu(localTargeted && localTarget > 0 ? localTarget : null);
         var bottleneck = BottleneckAnalyzer.Assess(frames, gpuPercent, cpu);
 
         return new LiveMonitorSnapshot
@@ -217,11 +243,15 @@ public sealed class FrameCaptureService : IDisposable
             StatusKey = localStatusKey,
             StatusArgs = localStatusArgs,
             Application = localApplication,
+            ApplicationProcessId = localApplicationProcessId,
             Frames = frames,
             GpuPercent = gpuPercent,
             CpuPercent = cpu,
             Bottleneck = bottleneck,
-            RecentFrameTimes = recent
+            RecentFrameTimes = recent,
+            TargetProcessId = localTarget,
+            Targeted = localTargeted,
+            StartedAt = localStartedAt
         };
     }
 
@@ -234,36 +264,61 @@ public sealed class FrameCaptureService : IDisposable
         return cachedGpu;
     }
 
-    private void RecomputeIfNeeded()
+    /// <summary>
+    /// The live rate is the last second of frames by PresentMon's own clock, recomputed on every
+    /// snapshot so it moves with the frames instead of with the CSV's arrival. The session
+    /// percentiles sort every frame, so they stay on their own slower clock.
+    /// </summary>
+    private void RecomputeStats()
     {
         lock (gate)
         {
-            if (!statsDirty) return;
-            if (DateTime.UtcNow - statsComputedAt < StatsInterval) return;
-
             var top = samplesByApp.OrderByDescending(pair => pair.Value.Count).FirstOrDefault();
             if (top.Value is null || top.Value.All.Count == 0) return;
 
             application = top.Key;
-            var sorted = top.Value.All.ToArray();
-            Array.Sort(sorted);
-            var count = sorted.Length;
-            var average = 0.0;
-            foreach (var value in sorted) average += value;
-            average /= count;
+            var samples = top.Value;
+            if (samples.ProcessId > 0) applicationProcessId = samples.ProcessId;
 
-            var onePercent = Percentile(sorted, 0.99);
-            var pointOnePercent = Percentile(sorted, 0.999);
+            // Frame age in the window is measured from the newest frame, plus how long ago that
+            // newest frame arrived: if the game stops presenting, the window empties and the rate
+            // falls to zero instead of freezing on the last value.
+            var newest = samples.Window.Count > 0 ? samples.Window[^1].TimeMs : 0;
+            var sinceNewestMs = (DateTime.UtcNow - samples.LastFrameAt).TotalMilliseconds;
+            while (samples.Window.Count > 0 && sinceNewestMs + (newest - samples.Window[0].TimeMs) > LiveWindowMs)
+            {
+                samples.Window.RemoveAt(0);
+            }
+
+            var windowCount = samples.Window.Count;
+            var windowMs = 0.0;
+            foreach (var item in samples.Window) windowMs += item.FrameTimeMs;
+            var liveFps = windowMs > 0 ? windowCount * 1000.0 / windowMs : 0.0;
+
+            if (DateTime.UtcNow - statsComputedAt >= PercentileInterval)
+            {
+                var sorted = samples.All.ToArray();
+                Array.Sort(sorted);
+                var count = sorted.Length;
+                var average = 0.0;
+                foreach (var value in sorted) average += value;
+                sessionAverageMs = count > 0 ? average / count : 0;
+                var onePercent = Percentile(sorted, 0.99);
+                var pointOnePercent = Percentile(sorted, 0.999);
+                sessionOnePercentFps = onePercent > 0 ? 1000.0 / onePercent : 0;
+                sessionPointOnePercentFps = pointOnePercent > 0 ? 1000.0 / pointOnePercent : 0;
+                sessionWorstMs = count > 0 ? sorted[^1] : 0;
+                statsComputedAt = DateTime.UtcNow;
+            }
+
             cachedStats = new FrameStats(
-                count,
-                average > 0 ? 1000.0 / average : 0,
-                onePercent > 0 ? 1000.0 / onePercent : 0,
-                pointOnePercent > 0 ? 1000.0 / pointOnePercent : 0,
-                average,
-                sorted[^1]);
-
-            statsDirty = false;
-            statsComputedAt = DateTime.UtcNow;
+                samples.All.Count,
+                windowCount,
+                liveFps,
+                sessionOnePercentFps,
+                sessionPointOnePercentFps,
+                sessionAverageMs,
+                sessionWorstMs);
         }
     }
 
@@ -291,6 +346,12 @@ public sealed class FrameCaptureService : IDisposable
 
         var name = applicationColumn >= 0 && applicationColumn < fields.Count ? fields[applicationColumn].Trim() : "unknown";
         if (name.Length == 0) name = "unknown";
+        var rowProcessId = 0;
+        if (processColumn >= 0 && processColumn < fields.Count)
+        {
+            int.TryParse(fields[processColumn].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out rowProcessId);
+        }
+
         lock (gate)
         {
             if (!samplesByApp.TryGetValue(name, out var samples))
@@ -298,11 +359,14 @@ public sealed class FrameCaptureService : IDisposable
                 samples = new AppSamples();
                 samplesByApp[name] = samples;
             }
+            if (rowProcessId > 0) samples.ProcessId = rowProcessId;
+            samples.ElapsedMs += frameTimeMs;
             samples.All.Add(frameTimeMs);
+            samples.Window.Add(new FrameTick(samples.ElapsedMs, frameTimeMs));
             samples.Recent.Enqueue(frameTimeMs);
             while (samples.Recent.Count > ChartPoints) samples.Recent.Dequeue();
             samples.Count++;
-            statsDirty = true;
+            samples.LastFrameAt = DateTime.UtcNow;
             if (state is CaptureState.Starting or CaptureState.WaitingForFrames)
             {
                 state = CaptureState.Capturing;
@@ -369,10 +433,16 @@ public sealed class FrameCaptureService : IDisposable
         gpu.Dispose();
     }
 
+    private readonly record struct FrameTick(double TimeMs, double FrameTimeMs);
+
     private sealed class AppSamples
     {
         public List<double> All { get; } = new();
+        public List<FrameTick> Window { get; } = new();
         public Queue<double> Recent { get; } = new();
         public int Count { get; set; }
+        public double ElapsedMs { get; set; }
+        public DateTime LastFrameAt { get; set; }
+        public int ProcessId { get; set; }
     }
 }

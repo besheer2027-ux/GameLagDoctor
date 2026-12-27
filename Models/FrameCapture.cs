@@ -7,13 +7,14 @@ namespace GameLagDoctor.Models;
 /// </summary>
 public sealed record FrameStats(
     int FrameCount,
+    int FramesInWindow,
     double Fps,
     double OnePercentLowFps,
     double PointOnePercentLowFps,
     double AverageFrameTimeMs,
     double WorstFrameTimeMs)
 {
-    public static readonly FrameStats Empty = new(0, 0, 0, 0, 0, 0);
+    public static readonly FrameStats Empty = new(0, 0, 0, 0, 0, 0, 0);
     public bool HasFrames => FrameCount > 0;
 }
 
@@ -26,11 +27,15 @@ public sealed class LiveMonitorSnapshot
     public string? StatusKey { get; init; }
     public object?[] StatusArgs { get; init; } = Array.Empty<object?>();
     public string? Application { get; init; }
+    public int ApplicationProcessId { get; init; }
     public FrameStats Frames { get; init; } = FrameStats.Empty;
     public double? GpuPercent { get; init; }
     public double CpuPercent { get; init; }
     public BottleneckAssessment Bottleneck { get; init; } = BottleneckAssessment.Unknown;
     public IReadOnlyList<double> RecentFrameTimes { get; init; } = Array.Empty<double>();
+    public int TargetProcessId { get; init; }
+    public bool Targeted { get; init; }
+    public DateTime StartedAt { get; init; } = DateTime.MinValue;
 
     public bool IsCapturing => State is CaptureState.Capturing or CaptureState.WaitingForFrames or CaptureState.Starting;
 }
