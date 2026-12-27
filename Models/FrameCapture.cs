@@ -35,6 +35,8 @@ public sealed class LiveMonitorSnapshot
     public FrameStats Frames { get; init; } = FrameStats.Empty;
     public double? GpuPercent { get; init; }
     public double CpuPercent { get; init; }
+    public double? GameCpuPercent { get; init; }
+    public double SecondsSinceLastFrame { get; init; } = double.MaxValue;
     public BottleneckAssessment Bottleneck { get; init; } = BottleneckAssessment.Unknown;
     public IReadOnlyList<FramePoint> RecentFrames { get; init; } = Array.Empty<FramePoint>();
     public int TargetProcessId { get; init; }
@@ -49,7 +51,13 @@ public enum BottleneckKind { Unknown, GpuLimited, CpuLimited, NearGpuLimit, Bala
 /// <summary>
 /// A stated inference, never a bare verdict: the kind of limit and the numbers it was read from.
 /// </summary>
-public sealed record BottleneckAssessment(BottleneckKind Kind, double? GpuPercent, double CpuPercent, double Fps)
+public sealed record BottleneckAssessment(
+    BottleneckKind Kind,
+    double? GpuPercent,
+    double? GameCpuPercent,
+    double MachineCpuPercent,
+    double CoresUsed,
+    double Fps)
 {
-    public static readonly BottleneckAssessment Unknown = new(BottleneckKind.Unknown, null, 0, 0);
+    public static readonly BottleneckAssessment Unknown = new(BottleneckKind.Unknown, null, null, 0, 0, 0);
 }

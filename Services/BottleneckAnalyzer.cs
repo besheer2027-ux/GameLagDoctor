@@ -3,23 +3,33 @@ using GameLagDoctor.Models;
 namespace GameLagDoctor.Services;
 
 /// <summary>
-/// Turns the numbers into a stated inference about what limits the frame rate. It is a
-/// threshold reading of GPU utilisation, total CPU utilisation and the frame rate - never a
-/// verdict about the hardware, and never a promise that changing something will help.
+/// Turns the numbers into a stated inference about what limits the frame rate.
+///
+/// The CPU figure it uses is the captured process's own share of the machine, not the
+/// machine-wide figure: on a 16-core machine a game using six threads flat out reads 37% of the
+/// system, which could never reach a "CPU limited" threshold. Cores used is that same figure
+/// expressed as whole cores, so the sentence can say what it actually measured.
 /// </summary>
 public static class BottleneckAnalyzer
 {
     private const int MinimumFrames = 120;
 
-    public static BottleneckAssessment Assess(FrameStats frames, double? gpuPercent, double cpuPercent)
+    public static BottleneckAssessment Assess(FrameStats frames, double? gpuPercent, double? gameCpuPercent, double machineCpuPercent, bool hasFreshData)
     {
-        if (!frames.HasFrames || frames.FrameCount < MinimumFrames || gpuPercent is null)
-            return new BottleneckAssessment(BottleneckKind.Unknown, gpuPercent, cpuPercent, frames.Fps);
+        var cores = Math.Max(1, Environment.ProcessorCount);
+        var coresUsed = gameCpuPercent is double game ? game * cores / 100.0 : 0;
+
+        // Without a live frame rate there is nothing to be limited by, so no verdict is offered.
+        if (!frames.HasFrames || !hasFreshData || frames.FrameCount < MinimumFrames || gpuPercent is null)
+            return new BottleneckAssessment(BottleneckKind.Unknown, gpuPercent, gameCpuPercent, machineCpuPercent, coresUsed, frames.SmoothedFps);
 
         var gpu = gpuPercent.Value;
-        if (gpu >= 95) return new BottleneckAssessment(BottleneckKind.GpuLimited, gpu, cpuPercent, frames.Fps);
-        if (cpuPercent >= 90 && gpu <= 70) return new BottleneckAssessment(BottleneckKind.CpuLimited, gpu, cpuPercent, frames.Fps);
-        if (gpu >= 80) return new BottleneckAssessment(BottleneckKind.NearGpuLimit, gpu, cpuPercent, frames.Fps);
-        return new BottleneckAssessment(BottleneckKind.Balanced, gpu, cpuPercent, frames.Fps);
+        var cpuPercent = gameCpuPercent ?? machineCpuPercent;
+
+        if (gpu >= 95) return new BottleneckAssessment(BottleneckKind.GpuLimited, gpu, cpuPercent, machineCpuPercent, coresUsed, frames.SmoothedFps);
+        if (gpu <= 70 && (coresUsed >= cores * 0.85 || (gameCpuPercent is null && machineCpuPercent >= 90)))
+            return new BottleneckAssessment(BottleneckKind.CpuLimited, gpu, cpuPercent, machineCpuPercent, coresUsed, frames.SmoothedFps);
+        if (gpu >= 80) return new BottleneckAssessment(BottleneckKind.NearGpuLimit, gpu, cpuPercent, machineCpuPercent, coresUsed, frames.SmoothedFps);
+        return new BottleneckAssessment(BottleneckKind.Balanced, gpu, cpuPercent, machineCpuPercent, coresUsed, frames.SmoothedFps);
     }
 }

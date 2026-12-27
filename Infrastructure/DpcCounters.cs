@@ -72,11 +72,10 @@ public sealed class DpcCounters : IDisposable
             var dpc = dpcTimeCounter != IntPtr.Zero ? ReadArray(dpcTimeCounter) : null;
             var interrupt = interruptTimeCounter != IntPtr.Zero ? ReadArray(interruptTimeCounter) : null;
 
-            double? dpcPercent = null;
-            if (dpc is not null && dpc.TryGetValue("_Total", out var dpcTotal)) dpcPercent = dpcTotal;
-
-            double? interruptPercent = null;
-            if (interrupt is not null && interrupt.TryGetValue("_Total", out var interruptTotal)) interruptPercent = interruptTotal;
+            // Processor Information instances are named "0,0", "0,1", "0,_Total" and "_Total",
+            // so the total is matched by its last comma segment, not by the whole name.
+            var dpcPercent = TotalOf(dpc);
+            var interruptPercent = TotalOf(interrupt);
 
             double? worstShare = null;
             var worstCore = 0;
@@ -84,7 +83,7 @@ public sealed class DpcCounters : IDisposable
             {
                 foreach (var pair in dpc)
                 {
-                    if (pair.Key == "_Total") continue;
+                    if (IsTotalInstance(pair.Key)) continue;
                     if (worstShare is null || pair.Value > worstShare.Value)
                     {
                         worstShare = pair.Value;
@@ -105,11 +104,27 @@ public sealed class DpcCounters : IDisposable
         }
     }
 
+    private static bool IsTotalInstance(string instance)
+    {
+        var parts = instance.Split(',');
+        return parts[^1].Trim().Equals("_Total", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static int ParseCoreIndex(string instance)
     {
         var parts = instance.Split(',');
         var tail = parts[^1];
         return int.TryParse(tail, out var value) ? value : 0;
+    }
+
+    private static double? TotalOf(Dictionary<string, double>? values)
+    {
+        if (values is null) return null;
+        foreach (var pair in values)
+        {
+            if (IsTotalInstance(pair.Key)) return pair.Value;
+        }
+        return null;
     }
 
     private Dictionary<string, double>? ReadArray(IntPtr counter)

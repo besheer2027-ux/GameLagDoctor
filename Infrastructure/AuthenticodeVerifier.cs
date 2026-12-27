@@ -54,11 +54,8 @@ public static class AuthenticodeVerifier
                 StateAction = WtdStateActionVerify,
                 StateData = IntPtr.Zero,
                 UrlReference = IntPtr.Zero,
-                ProviderFlags = 0,
-                UIExtraPolicy = 0,
-                SipClientData2 = IntPtr.Zero,
-                DwProvFlags = 0,
-                UxThemeValue = 0,
+                ProvFlags = 0,
+                UiContext = 0,
                 SignatureSettings = IntPtr.Zero
             };
             Marshal.StructureToPtr(trustData, dataPointer, false);
@@ -94,6 +91,11 @@ public static class AuthenticodeVerifier
         public IntPtr KnownSubject;
     }
 
+    /// <summary>
+    /// WINTRUST_DATA exactly as documented: cbStruct must match the structure the API expects,
+    /// and a padded or invented field makes WinVerifyTrust reject the call outright - which would
+    /// have read as "the bundled PresentMon is untrusted" and stopped capture from starting.
+    /// </summary>
     [StructLayout(LayoutKind.Sequential)]
     private struct WinTrustData
     {
@@ -107,11 +109,8 @@ public static class AuthenticodeVerifier
         public uint StateAction;
         public IntPtr StateData;
         public IntPtr UrlReference;
-        public uint ProviderFlags;
-        public uint UIExtraPolicy;
-        public IntPtr SipClientData2;
-        public uint DwProvFlags;
-        public uint UxThemeValue;
+        public uint ProvFlags;
+        public uint UiContext;
         public IntPtr SignatureSettings;
     }
 

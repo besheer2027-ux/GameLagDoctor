@@ -473,4 +473,14 @@ public static class S
     public static string LatencyShareValue => Loc.T("LatencyShareValue");
     public static string LatencyShareUnknown => Loc.T("LatencyShareUnknown");
     public static string CaptureExitedWithCode => Loc.T("CaptureExitedWithCode");
+    public static string WaitingForData => Loc.T("WaitingForData");
+    public static string WorstFrameMetric => Loc.T("WorstFrameMetric");
+    public static string MachineCapturingWaiting => Loc.T("MachineCapturingWaiting");
+    public static string BottleneckContext => Loc.T("BottleneckContext");
+    public static string CaptureSilent => Loc.T("CaptureSilent");
+    public static string CaptureHeaderUnrecognized => Loc.T("CaptureHeaderUnrecognized");
+    public static string CriticalOrErrorEventsAtLeast => Loc.T("CriticalOrErrorEventsAtLeast");
+    public static string MeasuredAgainstTarget => Loc.T("MeasuredAgainstTarget");
+    public static string NavigationTiming => Loc.T("NavigationTiming");
+    public static string ReadingRunningApps => Loc.T("ReadingRunningApps");
 }

@@ -1,4 +1,5 @@
 using System.Drawing.Drawing2D;
+using System.Runtime.CompilerServices;
 
 namespace GameLagDoctor.UI;
 
@@ -17,9 +18,29 @@ internal static class UiGeometry
         return path;
     }
 
+    /// <summary>
+    /// The size each control's region was last built for. Setting Control.Region calls
+    /// SetWindowRgn and invalidates the control, and a layout pass fires SizeChanged several
+    /// times per card, so without this the app rebuilt and re-applied every region many times
+    /// per page switch - which is where the stutter on navigation came from.
+    /// </summary>
+    private static readonly ConditionalWeakTable<Control, object> AppliedRegions = new();
+
+    private sealed class RegionState
+    {
+        public Size Size;
+        public int Radius;
+    }
+
     public static void ApplyRoundedRegion(Control control, int radius)
     {
         if (control.Width < 1 || control.Height < 1) return;
+
+        var state = (RegionState)AppliedRegions.GetValue(control, _ => new RegionState());
+        var size = control.Size;
+        if (state.Size == size && state.Radius == radius && control.Region is not null) return;
+        state.Size = size;
+        state.Radius = radius;
         using var path = new GraphicsPath();
         var diameter = radius * 2;
         var bounds = new Rectangle(0, 0, control.Width, control.Height);

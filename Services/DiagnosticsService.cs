@@ -245,8 +245,12 @@ public sealed class DiagnosticsService
             var count = 0;
             var index = 0;
             while ((index = result.Output.IndexOf("Event[", index, StringComparison.Ordinal)) >= 0) { count++; index += 6; }
-            events.Lines.Add(ReportLine.Bullet(nameof(Core.S.EventS), count));
-            if (count > 0) report.Warnings.Add(new Finding(nameof(Core.S.CriticalOrErrorEventsInThe), count));
+            // wevtutil is asked for at most 12 events, so 12 means "at least 12", not "12".
+            var capped = count >= 12;
+            events.Lines.Add(ReportLine.Bullet(nameof(Core.S.EventS), capped ? count + "+" : count.ToString()));
+            if (count > 0) report.Warnings.Add(capped
+                ? new Finding(nameof(Core.S.CriticalOrErrorEventsAtLeast), count)
+                : new Finding(nameof(Core.S.CriticalOrErrorEventsInThe), count));
             else report.Good.Add(new Finding(nameof(Core.S.NoCriticalSystemErrorsThisWeek)));
         }
         catch { events.Lines.Add(ReportLine.Bullet(nameof(Core.S.CouldNotReadTheSystemLog))); }

@@ -66,7 +66,9 @@ public sealed class GpuEngineCounter : IDisposable
                 if (status != 0) return null;
 
                 var itemSize = Marshal.SizeOf<PdhCounterValueItem>();
-                var total = 0.0;
+                // The highest single engine instance, not the sum: two processes rendering in 3D
+                // at 60% each are two GPUs at 60%, not one GPU at 120%.
+                var highest = 0.0;
                 var matched = 0;
                 for (var index = 0; index < count; index++)
                 {
@@ -74,12 +76,12 @@ public sealed class GpuEngineCounter : IDisposable
                     if (item.Value.CStatus != 0) continue;
                     var name = Marshal.PtrToStringUni(item.Name) ?? string.Empty;
                     if (processId is int pid && !name.Contains("pid_" + pid + "_", StringComparison.OrdinalIgnoreCase)) continue;
-                    total += item.Value.DoubleValue;
+                    if (item.Value.DoubleValue > highest) highest = item.Value.DoubleValue;
                     matched++;
                 }
                 // A process we were told to follow that has no engine instance is unknown, not 0%.
                 if (matched == 0) return null;
-                return Math.Clamp(total, 0, 100);
+                return Math.Clamp(highest, 0, 100);
             }
             finally
             {

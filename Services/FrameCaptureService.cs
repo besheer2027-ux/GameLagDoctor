@@ -32,6 +32,26 @@ public sealed class FrameCaptureService : IDisposable
     /// <summary>Time constant of the short average on the headline rate.</summary>
     private const double SmoothingMs = 250;
 
+    /// <summary>After this long with no new frame the page says it is waiting rather than showing a stale number as live.</summary>
+    private const double StallAfterMs = 1500;
+
+    /// <summary>PresentMon alive but silent for this long is reported: it is a fact about the capture, not a quiet game.</summary>
+    private const double SilentAfterMs = 5000;
+
+    /// <summary>The chart draws at most this much per frame; a longer hitch is kept in the numbers, not in the picture.</summary>
+    private const double ChartMaxMs = 1000;
+
+    /// <summary>
+    /// Processes that present frames on a desktop without being the thing the user is doing.
+    /// They are never chosen as the headline app: a 60 Hz desktop would otherwise report a
+    /// steady 60 FPS over a game running at 45.
+    /// </summary>
+    private static readonly HashSet<string> DesktopPresenters = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "dwm", "explorer", "csrss", "winlogon", "SearchHost", "StartMenuExperienceHost",
+        "ShellExperienceHost", "LockApp", "TextInputHost", "GameLagDoctor"
+    };
+
     /// <summary>Frametimes are counted into 0.05 ms buckets for the session percentiles.</summary>
     private const double HistogramBucketMs = 0.05;
     private const int HistogramBuckets = 4000;
@@ -52,6 +72,12 @@ public sealed class FrameCaptureService : IDisposable
     private bool targeted;
     private string? lastErrorLine;
     private DateTime startedAt = DateTime.MinValue;
+    private DateTime lastLineAt = DateTime.MinValue;
+    private Process? targetProcess;
+    private double? gameCpuPercent;
+    private TimeSpan gameCpuLast;
+    private DateTime gameCpuAt = DateTime.MinValue;
+    private double lastFrameArrivalMs;
 
     private int applicationColumn = -1, processColumn = -1, frameTimeColumn = -1;
     private bool headerRead;
@@ -108,6 +134,15 @@ public sealed class FrameCaptureService : IDisposable
             return false;
         }
 
+        // With no session running there is no target, so follow whatever the user has in front
+        // of him rather than every presenter on the machine (which includes the desktop itself).
+        if (!processId.HasValue)
+        {
+            var foreground = ResolveForegroundTarget();
+            processId = foreground.ProcessId;
+            processName = foreground.Name ?? processName;
+        }
+
         var arguments = "--output_stdout --no_console_stats --exclude_dropped --stop_existing_session --session_name " + SessionName;
         if (processId is int pid) arguments = "--process_id " + pid + " --terminate_on_proc_exit " + arguments;
 
@@ -127,7 +162,14 @@ public sealed class FrameCaptureService : IDisposable
                 },
                 EnableRaisingEvents = true
             };
-            process.OutputDataReceived += (_, e) => { if (e.Data is not null) OnLine(e.Data); };
+            // An exception in a DataReceived handler kills the reader task silently and leaves the
+            // page showing the last numbers it managed to parse, so it is caught and reported.
+            process.OutputDataReceived += (_, e) =>
+            {
+                if (e.Data is null) return;
+                try { OnLine(e.Data); }
+                catch (Exception ex) { FailReading(ex); }
+            };
             process.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) OnErrorLine(e.Data!); };
             process.Exited += (_, _) => OnExited(process);
             process.Start();
@@ -154,6 +196,16 @@ public sealed class FrameCaptureService : IDisposable
                 smoothedAt = DateTime.MinValue;
                 headerRead = false;
                 applicationColumn = processColumn = frameTimeColumn = -1;
+                lastLineAt = DateTime.UtcNow;
+                lastFrameArrivalMs = 0;
+                gameCpuPercent = null;
+                gameCpuLast = TimeSpan.Zero;
+                gameCpuAt = DateTime.MinValue;
+            }
+
+            if (processId is int targetId)
+            {
+                try { targetProcess = Process.GetProcessById(targetId); } catch { targetProcess = null; }
             }
             return true;
         }
@@ -178,24 +230,51 @@ public sealed class FrameCaptureService : IDisposable
             applicationProcessId = 0;
             targetProcessId = 0;
             targeted = false;
+
+            // Nothing is left behind for the cards to keep showing: a stopped capture must not
+            // look like a live one, and the old numbers must not sit there and then drift to 0.
+            samplesByApp.Clear();
+            cachedStats = FrameStats.Empty;
+            statsComputedAt = DateTime.MinValue;
+            sessionOnePercentFps = sessionPointOnePercentFps = sessionAverageMs = sessionWorstMs = 0;
+            smoothedFps = 0;
+            smoothedAt = DateTime.MinValue;
+            gameCpuPercent = null;
+            gameCpuAt = DateTime.MinValue;
+            lastLineAt = DateTime.MinValue;
+            headerRead = false;
+            applicationColumn = processColumn = frameTimeColumn = -1;
         }
+
+        try { targetProcess?.Dispose(); } catch { }
+        targetProcess = null;
 
         if (process is not null)
         {
             try
             {
                 if (!process.HasExited) process.Kill(entireProcessTree: true);
-                process.WaitForExit(3000);
+                process.WaitForExit(1500);
             }
             catch { }
             try { process.Dispose(); } catch { }
         }
 
-        // A killed capture can leave its real-time ETW session behind; this ends it without a reboot.
-        try { runner.Capture("logman.exe", "stop " + SessionName + " -ets", 5000); } catch { }
-
-        // Nothing the capture wrote is kept.
-        try { if (Directory.Exists(CaptureFolder)) Directory.Delete(CaptureFolder, true); } catch { }
+        // A killed capture can leave its real-time ETW session behind. Stopping it can take a
+        // couple of seconds, so it runs off the UI thread: the button must not freeze the window.
+        try
+        {
+            var stopping = new Thread(() =>
+            {
+                try { runner.Capture("logman.exe", "stop " + SessionName + " -ets", 4000); } catch { }
+                try { if (Directory.Exists(CaptureFolder)) Directory.Delete(CaptureFolder, true); } catch { }
+            }) { IsBackground = true, Name = "GameLagDoctor capture cleanup" };
+            stopping.Start();
+        }
+        catch
+        {
+            try { if (Directory.Exists(CaptureFolder)) Directory.Delete(CaptureFolder, true); } catch { }
+        }
     }
 
     /// <summary>PresentMon may also drop a CSV next to itself; it goes here and the folder is removed on stop.</summary>
@@ -214,6 +293,7 @@ public sealed class FrameCaptureService : IDisposable
         int localTarget;
         bool localTargeted;
         DateTime localStartedAt;
+        double sinceLastFrame;
         List<FramePoint> recent;
 
         lock (gate)
@@ -229,6 +309,16 @@ public sealed class FrameCaptureService : IDisposable
                 statusArgs = new object?[] { application ?? string.Empty };
             }
 
+            // PresentMon running but not writing anything is a fact about the capture, and it is
+            // reported instead of leaving the page looking as if the machine were quiet.
+            if (state is CaptureState.Capturing or CaptureState.WaitingForFrames
+                && lastLineAt != DateTime.MinValue
+                && (DateTime.UtcNow - lastLineAt).TotalMilliseconds > SilentAfterMs)
+            {
+                statusKey = nameof(S.CaptureSilent);
+                statusArgs = new object?[] { (DateTime.UtcNow - lastLineAt).TotalSeconds };
+            }
+
             localState = state;
             localStatusKey = statusKey;
             localStatusArgs = statusArgs;
@@ -238,6 +328,7 @@ public sealed class FrameCaptureService : IDisposable
             localTarget = targetProcessId;
             localTargeted = targeted;
             localStartedAt = startedAt;
+            sinceLastFrame = lastFrameArrivalMs <= 0 ? -1 : (DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds - lastFrameArrivalMs;
             recent = application is not null && samplesByApp.TryGetValue(application, out var samples)
                 ? samples.Chart.ToList()
                 : new List<FramePoint>();
@@ -245,8 +336,10 @@ public sealed class FrameCaptureService : IDisposable
 
         var cpu = 0.0;
         try { cpu = metrics.Read().CpuPercent; } catch { }
+        var gameCpu = ReadGameCpu();
         var gpuPercent = ReadGpu(localTargeted && localTarget > 0 ? localTarget : null);
-        var bottleneck = BottleneckAnalyzer.Assess(frames, gpuPercent, cpu);
+        var hasFreshData = sinceLastFrame >= 0 && sinceLastFrame < StallAfterMs;
+        var bottleneck = BottleneckAnalyzer.Assess(frames, gpuPercent, gameCpu, cpu, hasFreshData);
 
         return new LiveMonitorSnapshot
         {
@@ -258,12 +351,78 @@ public sealed class FrameCaptureService : IDisposable
             Frames = frames,
             GpuPercent = gpuPercent,
             CpuPercent = cpu,
+            GameCpuPercent = gameCpu,
+            SecondsSinceLastFrame = sinceLastFrame < 0 ? double.MaxValue : sinceLastFrame / 1000.0,
             Bottleneck = bottleneck,
             RecentFrames = recent,
             TargetProcessId = localTarget,
             Targeted = localTargeted,
             StartedAt = localStartedAt
         };
+    }
+
+    /// <summary>
+    /// The captured process's own CPU share, in percent of the whole machine, sampled once a
+    /// second. The machine-wide figure cannot tell a busy game from busy background apps, and it
+    /// can never reach the "CPU limited" threshold on a many-core machine.
+    /// </summary>
+    private double? ReadGameCpu()
+    {
+        var process = targetProcess;
+        if (process is null) return null;
+        if (DateTime.UtcNow - gameCpuAt < TimeSpan.FromSeconds(1)) return gameCpuPercent;
+
+        try
+        {
+            if (process.HasExited) { gameCpuPercent = null; return null; }
+            var total = process.TotalProcessorTime;
+            var now = DateTime.UtcNow;
+            if (gameCpuAt != DateTime.MinValue && gameCpuLast != TimeSpan.Zero)
+            {
+                var elapsedMs = (now - gameCpuAt).TotalMilliseconds;
+                var usedMs = (total - gameCpuLast).TotalMilliseconds;
+                if (elapsedMs > 0 && usedMs >= 0)
+                {
+                    var cores = Math.Max(1, Environment.ProcessorCount);
+                    gameCpuPercent = Math.Clamp(100.0 * usedMs / elapsedMs / cores, 0, 100);
+                }
+            }
+            gameCpuLast = total;
+            gameCpuAt = now;
+            return gameCpuPercent;
+        }
+        catch
+        {
+            gameCpuPercent = null;
+            return null;
+        }
+    }
+
+    /// <summary>The window in front of the user, when it is a normal application rather than the desktop itself.</summary>
+    private static (int? ProcessId, string? Name) ResolveForegroundTarget()
+    {
+        try
+        {
+            var handle = NativeMethods.GetForegroundWindow();
+            if (handle == IntPtr.Zero) return (null, null);
+            NativeMethods.GetWindowThreadProcessId(handle, out var processId);
+            if (processId == 0 || processId == Environment.ProcessId) return (null, null);
+
+            using var process = Process.GetProcessById((int)processId);
+            var name = process.ProcessName;
+            if (DesktopPresenters.Contains(name)) return (null, null);
+            return ((int)processId, name + ".exe");
+        }
+        catch
+        {
+            return (null, null);
+        }
+    }
+
+    private static bool IsDesktopPresenter(string application)
+    {
+        var name = application.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? application[..^4] : application;
+        return DesktopPresenters.Contains(name);
     }
 
     private double? ReadGpu(int? processId)
@@ -284,19 +443,29 @@ public sealed class FrameCaptureService : IDisposable
     {
         lock (gate)
         {
-            var top = samplesByApp.OrderByDescending(pair => pair.Value.Count).FirstOrDefault();
+            // The desktop compositor is always presenting, so it is never the headline unless it
+            // is the only thing presenting at all.
+            var top = samplesByApp
+                .Where(pair => !IsDesktopPresenter(pair.Key))
+                .OrderByDescending(pair => pair.Value.Count)
+                .FirstOrDefault();
+            if (top.Value is null || top.Value.Count == 0)
+            {
+                top = samplesByApp.OrderByDescending(pair => pair.Value.Count).FirstOrDefault();
+            }
             if (top.Value is null || top.Value.Count == 0) return;
 
             application = top.Key;
             var samples = top.Value;
             if (samples.ProcessId > 0) applicationProcessId = samples.ProcessId;
 
-            // Frame age in the window is measured from the newest frame, plus how long ago that
-            // newest frame arrived: if the game stops presenting, the window empties and the rate
-            // falls to zero instead of freezing on the last value.
+            // The window is the last second of frames on PresentMon's own clock. It is not
+            // drained by arrival time: PresentMon writes in buffer-sized bursts, so an
+            // arrival-based window empties between bursts and the rate would read 0 while the
+            // game is presenting perfectly well. Whether data is still arriving is a separate
+            // question, answered below and shown on the page as "waiting".
             var newest = samples.Window.Count > 0 ? samples.Window[^1].TimeMs : 0;
-            var sinceNewestMs = (DateTime.UtcNow - samples.LastFrameAt).TotalMilliseconds;
-            while (samples.Window.Count > 0 && sinceNewestMs + (newest - samples.Window[0].TimeMs) > LiveWindowMs)
+            while (samples.Window.Count > 0 && newest - samples.Window[0].TimeMs > LiveWindowMs)
             {
                 samples.Window.RemoveAt(0);
             }
@@ -323,13 +492,18 @@ public sealed class FrameCaptureService : IDisposable
             // A short exponential average on the live rate so the digit settles instead of
             // twitching, about a quarter of a second: fast enough that a stall is still visible
             // within a second, and the raw last-second rate is shown beside it.
+            var sinceArrivalMs = samples.LastFrameAt == DateTime.MinValue
+                ? double.MaxValue
+                : (DateTime.UtcNow - samples.LastFrameAt).TotalMilliseconds;
             var smoothingMs = smoothedAt == DateTime.MinValue ? 0 : (DateTime.UtcNow - smoothedAt).TotalMilliseconds;
             if (smoothedAt == DateTime.MinValue || smoothingMs <= 0 || smoothingMs > 2000)
             {
                 smoothedFps = liveFps;
             }
-            else
+            else if (sinceArrivalMs < StallAfterMs)
             {
+                // Only follow the rate while frames are actually arriving: a stalled feed must
+                // hold its last true value rather than ease towards a number nobody measured.
                 smoothedFps += (liveFps - smoothedFps) * (1 - Math.Exp(-smoothingMs / SmoothingMs));
             }
             smoothedAt = DateTime.UtcNow;
@@ -372,6 +546,8 @@ public sealed class FrameCaptureService : IDisposable
         if (string.IsNullOrWhiteSpace(line)) return;
         var fields = SplitCsv(line);
 
+        lock (gate) lastLineAt = DateTime.UtcNow;
+
         if (!headerRead)
         {
             // A byte-order mark on the first line would hide the header and silently leave the
@@ -381,7 +557,9 @@ public sealed class FrameCaptureService : IDisposable
         }
         if (frameTimeColumn < 0 || frameTimeColumn >= fields.Count) return;
         if (!double.TryParse(fields[frameTimeColumn].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var frameTimeMs)) return;
-        if (frameTimeMs <= 0 || frameTimeMs > 10000) return;
+        // A frame that took seconds is the most important frame in the capture, so it is kept.
+        // Only a value that cannot be a frame at all is dropped.
+        if (frameTimeMs <= 0 || frameTimeMs > 600000) return;
 
         var name = applicationColumn >= 0 && applicationColumn < fields.Count ? fields[applicationColumn].Trim() : "unknown";
         if (name.Length == 0) name = "unknown";
@@ -404,10 +582,11 @@ public sealed class FrameCaptureService : IDisposable
             if (frameTimeMs > samples.Worst) samples.Worst = frameTimeMs;
             samples.Histogram[Math.Clamp((int)(frameTimeMs / HistogramBucketMs), 0, HistogramBuckets - 1)]++;
             samples.Window.Add(new FrameTick(samples.ElapsedMs, frameTimeMs));
-            samples.Chart.Enqueue(new FramePoint(samples.ElapsedMs, frameTimeMs));
+            samples.Chart.Enqueue(new FramePoint(samples.ElapsedMs, Math.Min(frameTimeMs, ChartMaxMs)));
             while (samples.Chart.Count > ChartPoints) samples.Chart.Dequeue();
             samples.Count++;
             samples.LastFrameAt = DateTime.UtcNow;
+            lastFrameArrivalMs = (DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds;
             if (state is CaptureState.Starting or CaptureState.WaitingForFrames)
             {
                 state = CaptureState.Capturing;
@@ -426,6 +605,25 @@ public sealed class FrameCaptureService : IDisposable
             else if (name.Equals("MsBetweenPresents", StringComparison.OrdinalIgnoreCase)) frameTimeColumn = index;
         }
         headerRead = frameTimeColumn >= 0;
+        if (!headerRead)
+        {
+            // PresentMon is running and writing rows we cannot use. Saying so beats a page that
+            // waits for a game forever while the data is right there.
+            state = CaptureState.Failed;
+            statusKey = nameof(S.CaptureHeaderUnrecognized);
+            statusArgs = new object?[] { string.Join(",", fields.Take(12)) };
+        }
+    }
+
+    /// <summary>An exception while reading a row must not kill the reader silently.</summary>
+    private void FailReading(Exception ex)
+    {
+        lock (gate)
+        {
+            state = CaptureState.Failed;
+            statusKey = nameof(S.CaptureFailed);
+            statusArgs = new object?[] { ex.GetType().Name + ": " + ex.Message };
+        }
     }
 
     private void OnErrorLine(string line)

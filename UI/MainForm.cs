@@ -111,8 +111,12 @@ public sealed partial class MainForm : Form
     {
         ApplyPalette();
         SuspendLayout();
+        // The old page tree is disposed rather than orphaned: clearing the caches without
+        // disposing leaked a full set of pages (and their fonts and handles) on every rebuild.
+        foreach (Control control in Controls) control.Dispose();
         Controls.Clear();
         navButtons.Clear();
+        foreach (var page in pageCache.Values) { try { page.Dispose(); } catch { } }
         pageCache.Clear();
         BackColor = Background;
         ForeColor = MainText;
@@ -211,7 +215,12 @@ public sealed partial class MainForm : Form
             if (step < 5) return;
             fadeOut.Stop();
             fadeOut.Dispose();
-            try { rebuild(); } catch { }
+            try { rebuild(); }
+            catch (Exception ex)
+            {
+                // A failed rebuild used to leave an empty window with no explanation.
+                try { Error(ex.Message); } catch { }
+            }
             var fadeIn = new System.Windows.Forms.Timer { Interval = 14 };
             var back = 0;
             fadeIn.Tick += (_, _) =>
@@ -342,8 +351,10 @@ public sealed partial class MainForm : Form
             };
 
         Control body;
+        var built = false;
         if (!pageCache.TryGetValue(page, out var existing) || existing.IsDisposed)
         {
+            built = true;
             body = PageFlow();
             body.SuspendLayout();
             switch (page)
@@ -370,10 +381,12 @@ public sealed partial class MainForm : Form
         body.Location = new Point(0, 0);
         body.Visible = true;
         body.BringToFront();
-        pageHost.ResumeLayout(true);
+        // A cached page is already laid out; forcing a synchronous layout pass over the whole
+        // host on every switch is wasted work. A freshly built page still needs it.
+        pageHost.ResumeLayout(built);
         ResizeCurrentPage();
         clock.Stop();
-        if (switchMeter is { IsDisposed: false }) switchMeter.Text = "تنقل " + clock.ElapsedMilliseconds + " ms";
+        if (switchMeter is { IsDisposed: false }) switchMeter.Text = Loc.Format(S.NavigationTiming, clock.Elapsed.TotalMilliseconds);
         if (page == "network") try { networkStateRefresh?.Invoke(); } catch { }
         if (page == "boost") try { sessionStateRefresh?.Invoke(); } catch { }
         monitorTimer.Enabled = page == "live";
@@ -468,7 +481,7 @@ public sealed partial class MainForm : Form
     private void PrebuildPages()
     {
         var queue = new Queue<string>(new[] { "device", "diagnostics", "live", "boost", "network", "ai", "security" });
-        var builder = new System.Windows.Forms.Timer { Interval = 250 };
+        var builder = new System.Windows.Forms.Timer { Interval = 400 };
         builder.Tick += (_, _) =>
         {
             if (queue.Count == 0) { builder.Stop(); builder.Dispose(); return; }
@@ -516,21 +529,39 @@ public sealed partial class MainForm : Form
         var hot = false;
         card.MouseEnter += (_, _) => { hot = true; card.Invalidate(); };
         card.MouseLeave += (_, _) => { hot = false; card.Invalidate(); };
+
+        // The face, its outline and the accent bar are built once per size instead of on every
+        // paint: a page switch repaints every card, and rebuilding three paths and a gradient
+        // brush per card per paint was a large part of the cost of moving between pages.
+        GraphicsPath? facePath = null, barPath = null;
+        LinearGradientBrush? faceBrush = null;
+        Size cachedSize = Size.Empty;
+        var cachedDark = !Dark;
+        var cachedAccent = accent;
         card.Paint += (_, e) =>
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var face = new Rectangle(0, 0, card.Width - 1, card.Height - 1);
-            using (var outline = UiGeometry.RoundedPath(face, 16))
-            using (var brush = new LinearGradientBrush(face, ControlPaint.Light(CardColor, Dark ? 0.11f : 0.02f), CardColor, 90f))
-                g.FillPath(brush, outline);
-            using (var outline = UiGeometry.RoundedPath(face, 16))
+            if (facePath is null || cachedSize != card.Size || cachedDark != Dark || cachedAccent != accent)
+            {
+                facePath?.Dispose();
+                faceBrush?.Dispose();
+                barPath?.Dispose();
+                facePath = UiGeometry.RoundedPath(face, 16);
+                faceBrush = new LinearGradientBrush(face, ControlPaint.Light(CardColor, Dark ? 0.11f : 0.02f), CardColor, 90f);
+                barPath = UiGeometry.RoundedPath(new Rectangle(Loc.IsEnglish ? 0 : card.Width - 4, 16, 4, Math.Max(26, card.Height - 32)), 2);
+                cachedSize = card.Size;
+                cachedDark = Dark;
+                cachedAccent = accent;
+            }
+            g.FillPath(faceBrush!, facePath!);
             using (var pen = new Pen(hot ? Color.FromArgb(165, accent) : (Dark ? Color.FromArgb(37, 51, 73) : Color.FromArgb(223, 230, 241)), hot ? 1.5f : 1f))
-                g.DrawPath(pen, outline);
+                g.DrawPath(pen, facePath!);
             using (var bar = new SolidBrush(accent))
-            using (var barPath = UiGeometry.RoundedPath(new Rectangle(Loc.IsEnglish ? 0 : card.Width - 4, 16, 4, Math.Max(26, card.Height - 32)), 2))
-                g.FillPath(bar, barPath);
+                g.FillPath(bar, barPath!);
         };
+        card.Disposed += (_, _) => { facePath?.Dispose(); faceBrush?.Dispose(); barPath?.Dispose(); };
         card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         card.RowStyles.Add(new RowStyle(SizeType.AutoSize));

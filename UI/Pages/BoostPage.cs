@@ -200,11 +200,36 @@ public sealed partial class MainForm
         sessionStateRefresh?.Invoke();
     }
 
-    private void RefreshProcessList(ListView list)
+    /// <summary>
+    /// Runs off the UI thread: reading every process name, path and working set means opening a
+    /// module handle per process, which on a busy machine takes seconds and froze the window on
+    /// the way into this page.
+    /// </summary>
+    private async void RefreshProcessList(ListView list)
     {
+        if (list.IsDisposed) return;
         list.BeginUpdate();
         list.Items.Clear();
-        foreach (var info in services.ProcessCatalog.GetRunningUserProcesses())
+        list.Items.Add(new ListViewItem(S.ReadingRunningApps));
+        list.EndUpdate();
+
+        IReadOnlyList<ProcessInfoItem> apps;
+        try
+        {
+            apps = await Task.Run(() => services.ProcessCatalog.GetRunningUserProcesses());
+        }
+        catch (Exception ex)
+        {
+            if (list.IsDisposed) return;
+            list.Items.Clear();
+            list.Items.Add(new ListViewItem(ex.Message));
+            return;
+        }
+        if (list.IsDisposed) return;
+
+        list.BeginUpdate();
+        list.Items.Clear();
+        foreach (var info in apps)
         {
             var item = new ListViewItem(info.Label) { Tag = info, ToolTipText = info.Path };
             item.SubItems.Add($"{info.MemoryMb:0} MB");

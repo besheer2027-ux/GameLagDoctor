@@ -9,7 +9,7 @@ public sealed partial class MainForm
     private Label? captureStateLabel;
     private Button? captureToggle;
     private Label? captureStatusLabel, fpsValue, fpsFoot, onePercentValue, pointOnePercentValue, averageValue, bottleneckValue, gpuNoteLabel;
-    private Label? displayLabel, chartCaption, framesLabel;
+    private Label? displayLabel, chartCaption, framesLabel, worstValue, bottleneckContext;
     private Label? machineCaptureLabel, machineCpuLabel, machineMemoryLabel;
     private FrametimeChart? frametimeChart;
     private Action? liveMonitorRefresh;
@@ -103,22 +103,24 @@ public sealed partial class MainForm
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowOnly,
             Width = Math.Max(560, (pageHost?.ClientSize.Width ?? 920) - 90),
-            ColumnCount = 4,
+            ColumnCount = 5,
             RowCount = 1,
             BackColor = CardColor,
             Margin = new Padding(0, 6, 0, 14),
             Padding = new Padding(0)
         };
-        for (var index = 0; index < 4; index++) metrics.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
+        for (var index = 0; index < 5; index++) metrics.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20f));
         fpsValue = MetricValue();
         onePercentValue = MetricValue();
         pointOnePercentValue = MetricValue();
         averageValue = MetricValue();
+        worstValue = MetricValue();
         fpsFoot = MetricFoot(string.Empty);
         metrics.Controls.Add(Metric(S.FpsMetric, fpsValue, fpsFoot, "▶"), 0, 0);
         metrics.Controls.Add(Metric(S.OnePercentLowMetric, onePercentValue, "", "▤"), 1, 0);
         metrics.Controls.Add(Metric(S.PointOnePercentLowMetric, pointOnePercentValue, "", "▥"), 2, 0);
         metrics.Controls.Add(Metric(S.AverageFrameTimeMetric, averageValue, "", "◷"), 3, 0);
+        metrics.Controls.Add(Metric(S.WorstFrameMetric, worstValue, "", "▲"), 4, 0);
         AddContent(capture, metrics);
 
         frametimeChart = new FrametimeChart
@@ -155,6 +157,16 @@ public sealed partial class MainForm
             Margin = new Padding(0, 4, 0, 10)
         };
         AddContent(bottleneck, bottleneckValue);
+        bottleneckContext = new Label
+        {
+            Text = "",
+            AutoSize = true,
+            ForeColor = SecondaryText,
+            Font = new Font("Segoe UI", 10),
+            MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0),
+            Margin = new Padding(0, 0, 0, 6)
+        };
+        AddContent(bottleneck, bottleneckContext);
         gpuNoteLabel = new Label
         {
             Text = S.GpuUnavailable,
@@ -168,6 +180,7 @@ public sealed partial class MainForm
         AddContent(bottleneck, gpuNoteLabel);
         body.Controls.Add(bottleneck);
 
+        lastCaptureState = null;
         liveMonitorRefresh = RefreshLiveMonitor;
         RefreshLiveMonitor();
     }
@@ -250,25 +263,37 @@ public sealed partial class MainForm
         }
 
         var frames = snapshot.Frames;
+        // Nothing is shown as a measurement unless the capture is running and frames are still
+        // arriving: a stopped capture or a silent feed must not leave numbers standing.
+        var hasData = capturing && frames.HasFrames;
+        var waiting = capturing && snapshot.SecondsSinceLastFrame > 1.5;
         // The headline is the short average; the foot line carries the raw last-second figure so
         // the smoothed number is never the only number on screen.
-        if (fpsValue is not null) fpsValue.Text = frames.HasFrames ? Loc.Format(S.FpsValue, frames.SmoothedFps) : S.NoReadingYet;
+        if (fpsValue is not null) fpsValue.Text = hasData ? Loc.Format(S.FpsValue, frames.SmoothedFps) : S.NoReadingYet;
         if (fpsFoot is not null)
         {
             var raw = Loc.Format(S.FpsValue, frames.Fps);
-            fpsFoot.Text = !frames.HasFrames
-                ? string.Empty
+            fpsFoot.Text = !hasData
+                ? (waiting ? S.WaitingForData : string.Empty)
                 : display.CurrentHz is int refreshRate
                     ? Loc.Format(S.FpsFootPercentAndRaw, 100.0 * frames.SmoothedFps / refreshRate, refreshRate, raw)
                     : Loc.Format(S.FpsFootRawOnly, raw);
         }
-        if (onePercentValue is not null) onePercentValue.Text = frames.HasFrames ? Loc.Format(S.FpsValue, frames.OnePercentLowFps) : S.NoReadingYet;
-        if (pointOnePercentValue is not null) pointOnePercentValue.Text = frames.HasFrames ? Loc.Format(S.FpsValue, frames.PointOnePercentLowFps) : S.NoReadingYet;
-        if (averageValue is not null) averageValue.Text = frames.HasFrames ? Loc.Format(S.MillisecondsValue, frames.AverageFrameTimeMs) : S.NoReadingYet;
+        if (onePercentValue is not null) onePercentValue.Text = hasData ? Loc.Format(S.FpsValue, frames.OnePercentLowFps) : S.NoReadingYet;
+        if (pointOnePercentValue is not null) pointOnePercentValue.Text = hasData ? Loc.Format(S.FpsValue, frames.PointOnePercentLowFps) : S.NoReadingYet;
+        if (averageValue is not null) averageValue.Text = hasData ? Loc.Format(S.MillisecondsValue, frames.AverageFrameTimeMs) : S.NoReadingYet;
+        if (worstValue is not null) worstValue.Text = hasData ? Loc.Format(S.MillisecondsValue, frames.WorstFrameTimeMs) : S.NoReadingYet;
 
         frametimeChart?.SetSamples(snapshot.RecentFrames);
 
         if (bottleneckValue is not null) bottleneckValue.Text = DescribeBottleneck(snapshot.Bottleneck);
+        if (bottleneckContext is not null)
+        {
+            var assessment = snapshot.Bottleneck;
+            bottleneckContext.Text = snapshot.IsCapturing
+                ? Loc.Format(S.BottleneckContext, assessment.MachineCpuPercent, assessment.GameCpuPercent ?? 0, assessment.CoresUsed, Environment.ProcessorCount)
+                : string.Empty;
+        }
         if (gpuNoteLabel is not null) gpuNoteLabel.Visible = snapshot.GpuPercent is null;
     }
 
@@ -290,9 +315,9 @@ public sealed partial class MainForm
                 var name = snapshot.ApplicationProcessId > 0
                     ? Loc.Format(S.ProcessWithPid, app, snapshot.ApplicationProcessId)
                     : app;
-                machineCaptureLabel.Text = snapshot.Frames.FramesInWindow > 0
-                    ? Loc.Format(S.MachineCapturing, name, Loc.Format(S.FpsValue, snapshot.Frames.Fps))
-                    : Loc.Format(S.MachineCapturingNoFrames, name);
+                machineCaptureLabel.Text = snapshot.SecondsSinceLastFrame > 1.5
+                    ? Loc.Format(S.MachineCapturingWaiting, name)
+                    : Loc.Format(S.MachineCapturing, name, Loc.Format(S.FpsValue, snapshot.Frames.Fps));
             }
             else
             {
@@ -334,10 +359,10 @@ public sealed partial class MainForm
 
     private static string DescribeBottleneck(BottleneckAssessment assessment) => assessment.Kind switch
     {
-        BottleneckKind.GpuLimited => Loc.Format(S.BottleneckGpu, assessment.GpuPercent ?? 0, assessment.CpuPercent, assessment.Fps),
-        BottleneckKind.CpuLimited => Loc.Format(S.BottleneckCpu, assessment.CpuPercent, assessment.GpuPercent ?? 0, assessment.Fps),
-        BottleneckKind.NearGpuLimit => Loc.Format(S.BottleneckNearGpu, assessment.GpuPercent ?? 0, assessment.CpuPercent, assessment.Fps),
-        BottleneckKind.Balanced => Loc.Format(S.BottleneckBalanced, assessment.GpuPercent ?? 0, assessment.CpuPercent, assessment.Fps),
+        BottleneckKind.GpuLimited => Loc.Format(S.BottleneckGpu, assessment.GpuPercent ?? 0, assessment.GameCpuPercent ?? 0, assessment.Fps, assessment.CoresUsed),
+        BottleneckKind.CpuLimited => Loc.Format(S.BottleneckCpu, assessment.GameCpuPercent ?? 0, assessment.GpuPercent ?? 0, assessment.Fps, assessment.CoresUsed),
+        BottleneckKind.NearGpuLimit => Loc.Format(S.BottleneckNearGpu, assessment.GpuPercent ?? 0, assessment.GameCpuPercent ?? 0, assessment.Fps, assessment.CoresUsed),
+        BottleneckKind.Balanced => Loc.Format(S.BottleneckBalanced, assessment.GpuPercent ?? 0, assessment.GameCpuPercent ?? 0, assessment.Fps, assessment.CoresUsed),
         _ => S.BottleneckUnknown
     };
 }

@@ -71,7 +71,7 @@ public sealed partial class MainForm
             {
                 var stats = await Task.Run(() => services.Network.Measure(30, target, snapshot => BeginInvoke(new System.Action(() => Show(snapshot))), source.Token));
                 Show(stats);
-                targetLabel.Text = S.MeasuredAgainstYourRouter + stats.Target;
+                targetLabel.Text = Loc.Format(S.MeasuredAgainstTarget, stats.Target);
             }
             catch (Exception ex) { targetLabel.Text = ex.Message; }
         }));

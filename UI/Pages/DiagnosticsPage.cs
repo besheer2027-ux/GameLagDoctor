@@ -15,11 +15,19 @@ public sealed partial class MainForm
     private Label? latencyVerdictLabel, latencyDpcLabel, latencyDelayLabel, latencyNoteLabel, latencyAliveLabel;
     private bool? lastLatencyMeasuring;
     private bool latencyTimerHooked;
+    private bool scanClockHooked;
     private ProgressBar? scanProgressBar;
     private TimeSpan expectedScanDuration = TimeSpan.FromMinutes(20);
 
     private void BuildDiagnostics(FlowLayoutPanel body)
     {
+        // The scan clock was never ticked, so the timer sat at 00:00 for the whole scan.
+        if (!scanClockHooked)
+        {
+            scanClock.Tick += (_, _) => { try { UpdateScanClock(); } catch { } };
+            scanClockHooked = true;
+        }
+        lastLatencyMeasuring = null;
         var card = Card(S.WindowsHealthChecks);
         AddParagraph(card, S.TheQuickScanChecksDriveSpace);
         var report = Report(S.SelectStartScanToGenerateA);
