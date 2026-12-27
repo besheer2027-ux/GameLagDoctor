@@ -518,4 +518,26 @@ public static class S
     public static string BenchmarkChange => Loc.T("BenchmarkChange");
     public static string BenchmarkFailed => Loc.T("BenchmarkFailed");
     public static string SelectOneGameToMeasure => Loc.T("SelectOneGameToMeasure");
+    public static string CompetitionTitle => Loc.T("CompetitionTitle");
+    public static string CompetitionIntro => Loc.T("CompetitionIntro");
+    public static string CompetitionProcess => Loc.T("CompetitionProcess");
+    public static string CompetitionCpu => Loc.T("CompetitionCpu");
+    public static string CompetitionDisk => Loc.T("CompetitionDisk");
+    public static string CompetitionKind => Loc.T("CompetitionKind");
+    public static string CompetitionRefresh => Loc.T("CompetitionRefresh");
+    public static string CompetitionPause => Loc.T("CompetitionPause");
+    public static string CompetitionReading => Loc.T("CompetitionReading");
+    public static string CompetitionNothing => Loc.T("CompetitionNothing");
+    public static string CompetitionHint => Loc.T("CompetitionHint");
+    public static string CompetitionPercent => Loc.T("CompetitionPercent");
+    public static string CompetitionDiskValue => Loc.T("CompetitionDiskValue");
+    public static string CompetitionService => Loc.T("CompetitionService");
+    public static string CompetitionSystemService => Loc.T("CompetitionSystemService");
+    public static string CompetitionApplication => Loc.T("CompetitionApplication");
+    public static string CompetitionNonePaused => Loc.T("CompetitionNonePaused");
+    public static string CompetitionPausedList => Loc.T("CompetitionPausedList");
+    public static string CannotPauseAnApplication => Loc.T("CannotPauseAnApplication");
+    public static string CannotPauseASystemService => Loc.T("CannotPauseASystemService");
+    public static string ServicePausedForTheSession => Loc.T("ServicePausedForTheSession");
+    public static string CouldNotPauseService => Loc.T("CouldNotPauseService");
 }

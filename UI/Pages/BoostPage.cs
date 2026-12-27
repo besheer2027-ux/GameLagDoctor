@@ -10,7 +10,9 @@ public sealed partial class MainForm
 {
     private Label? sessionStateLabel, sessionRemainingLabel;
     private ComboBox? sessionDurationBox;
-    private Label? benchmarkLabel;
+    private Label? benchmarkLabel, competitionLabel, pausedLabel;
+    private ListView? competitionList;
+    private readonly List<LoadItem> competitionItems = new();
     private Button? benchmarkButton;
     private CheckBox? autoStopBox;
     private Button? sessionToggle;
@@ -189,6 +191,40 @@ public sealed partial class MainForm
         AddContent(session, list);
         AddContent(session, row);
         body.Controls.Add(session);
+
+        var competition = Card(S.CompetitionTitle);
+        AddParagraph(competition, S.CompetitionIntro);
+        competitionList = new ListView
+        {
+            View = View.Details,
+            CheckBoxes = true,
+            FullRowSelect = true,
+            GridLines = false,
+            Height = 190,
+            Width = Math.Max(480, (pageHost?.ClientSize.Width ?? 920) - 90),
+            BackColor = Dark ? Color.FromArgb(17, 27, 43) : Color.FromArgb(246, 249, 253),
+            ForeColor = MainText,
+            BorderStyle = BorderStyle.None,
+            Font = new Font("Segoe UI", 10.5f),
+            Margin = new Padding(0, 4, 0, 10)
+        };
+        competitionList.Columns.Add(S.CompetitionProcess, 220);
+        competitionList.Columns.Add(S.CompetitionCpu, 110);
+        competitionList.Columns.Add(S.CompetitionDisk, 140);
+        competitionList.Columns.Add(S.CompetitionKind, 220);
+        AddContent(competition, competitionList);
+
+        var competitionRow = ButtonRow();
+        competitionRow.Controls.Add(SecondaryAction(S.CompetitionRefresh, () => RefreshCompetition()));
+        competitionRow.Controls.Add(SecondaryAction(S.CompetitionPause, () => PauseSelectedCompetition()));
+        AddContent(competition, competitionRow);
+
+        competitionLabel = new Label { Text = S.CompetitionReading, AutoSize = true, ForeColor = SecondaryText, Font = new Font("Segoe UI", 10), MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0), Margin = new Padding(0, 2, 0, 4) };
+        AddContent(competition, competitionLabel);
+        pausedLabel = new Label { Text = S.CompetitionNonePaused, AutoSize = true, ForeColor = MainText, Font = new Font("Segoe UI", 10.5f), MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0), Margin = new Padding(0, 0, 0, 8) };
+        AddContent(competition, pausedLabel);
+        body.Controls.Add(competition);
+        RefreshCompetition();
         RefreshSessionState();
         RefreshProcessList(list);
     }
@@ -249,6 +285,64 @@ public sealed partial class MainForm
             baseline.OnePercentLowFps, after.OnePercentLowFps,
             baseline.WorstFrameMs, after.WorstFrameMs,
             baseline.Seconds, after.Seconds);
+    }
+
+    /// <summary>Reads what is competing right now, off the UI thread, and lists it with its numbers.</summary>
+    private async void RefreshCompetition()
+    {
+        if (competitionList is null || competitionLabel is null) return;
+        competitionLabel.Text = S.CompetitionReading;
+        IReadOnlyList<LoadItem> items;
+        try
+        {
+            await Task.Run(() => services.Background.Sample());
+            items = await Task.Run(() => services.Background.Sample());
+        }
+        catch (Exception ex)
+        {
+            competitionLabel.Text = ex.Message;
+            return;
+        }
+        if (competitionList.IsDisposed) return;
+
+        competitionItems.Clear();
+        competitionItems.AddRange(items);
+        competitionList.BeginUpdate();
+        competitionList.Items.Clear();
+        foreach (var item in items)
+        {
+            var row = new ListViewItem(item.Name) { Tag = item };
+            row.SubItems.Add(Loc.Format(S.CompetitionPercent, item.CpuPercent));
+            row.SubItems.Add(Loc.Format(S.CompetitionDiskValue, item.DiskMbPerSecond));
+            row.SubItems.Add(item.ServiceName is not null
+                ? Loc.Format(S.CompetitionService, item.ServiceName) + (item.Pausable ? string.Empty : " " + S.CompetitionSystemService)
+                : S.CompetitionApplication);
+            competitionList.Items.Add(row);
+        }
+        competitionList.EndUpdate();
+        competitionLabel.Text = items.Count == 0 ? S.CompetitionNothing : S.CompetitionHint;
+        RefreshPausedLabel();
+    }
+
+    private void PauseSelectedCompetition()
+    {
+        if (competitionList is null) return;
+        var messages = new List<string>();
+        foreach (ListViewItem row in competitionList.CheckedItems)
+        {
+            if (row.Tag is not LoadItem item) continue;
+            messages.Add(services.Background.Pause(item).Render());
+            row.Checked = false;
+        }
+        if (messages.Count > 0) SetStatus(string.Join(" ", messages));
+        RefreshPausedLabel();
+    }
+
+    private void RefreshPausedLabel()
+    {
+        if (pausedLabel is null) return;
+        var paused = services.Background.Paused;
+        pausedLabel.Text = paused.Count == 0 ? S.CompetitionNonePaused : Loc.Format(S.CompetitionPausedList, string.Join(", ", paused));
     }
 
     /// <summary>The length picked in the session card, or null for no timer.</summary>

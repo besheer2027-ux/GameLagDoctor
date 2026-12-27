@@ -36,6 +36,7 @@ public sealed class AppServices
     public ProcessActivityService Machine { get; }
     public LatencyService Latency { get; }
     public SessionBenchmarkService Benchmark { get; }
+    public BackgroundLoadService Background { get; }
 
     private AppServices()
     {
@@ -62,6 +63,7 @@ public sealed class AppServices
         Machine = new ProcessActivityService();
         Latency = new LatencyService();
         Benchmark = new SessionBenchmarkService(Frames);
+        Background = new BackgroundLoadService(Wmi, PowerShell, Journal);
     }
 
     /// <summary>Restores the saved language before the first window is built.</summary>
