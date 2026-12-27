@@ -1,0 +1,183 @@
+using GameLagDoctor.Core;
+using GameLagDoctor.Models;
+using GameLagDoctor.Services;
+
+namespace GameLagDoctor.UI;
+
+public sealed partial class MainForm
+{
+    private Label? captureStateLabel;
+    private Button? captureToggle;
+    private Label? captureStatusLabel, fpsValue, onePercentValue, pointOnePercentValue, averageValue, bottleneckValue, gpuNoteLabel;
+    private FrametimeChart? frametimeChart;
+    private Action? liveMonitorRefresh;
+
+    private void BuildLiveMonitor(FlowLayoutPanel body)
+    {
+        var capture = Card(S.FrameCaptureCardTitle);
+        AddParagraph(capture, S.FrameCaptureIntro);
+
+        var stateRow = new FlowLayoutPanel { AutoSize = true, BackColor = CardColor, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 0, 0, 10) };
+        captureStateLabel = new Label { AutoSize = true, Font = new Font("Segoe UI", 12.5f, FontStyle.Bold), Margin = new Padding(0, 9, 16, 0) };
+        captureToggle = MakeButton(string.Empty, () => { }, SessionOnColor, Color.White);
+        captureToggle.AutoSize = true;
+        captureToggle.MinimumSize = new Size(190, 44);
+        captureToggle.Margin = new Padding(0);
+        captureToggle.Click += (_, _) => ToggleCapture();
+        stateRow.Controls.Add(captureStateLabel);
+        stateRow.Controls.Add(captureToggle);
+        AddContent(capture, stateRow);
+
+        captureStatusLabel = new Label
+        {
+            Text = "",
+            AutoSize = true,
+            ForeColor = SecondaryText,
+            Font = new Font("Segoe UI", 10.5f),
+            MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0),
+            Margin = new Padding(0, 0, 0, 12)
+        };
+        AddContent(capture, captureStatusLabel);
+
+        var metrics = new TableLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowOnly,
+            Width = Math.Max(560, (pageHost?.ClientSize.Width ?? 920) - 90),
+            ColumnCount = 4,
+            RowCount = 1,
+            BackColor = CardColor,
+            Margin = new Padding(0, 6, 0, 14),
+            Padding = new Padding(0)
+        };
+        for (var index = 0; index < 4; index++) metrics.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
+        fpsValue = MetricValue();
+        onePercentValue = MetricValue();
+        pointOnePercentValue = MetricValue();
+        averageValue = MetricValue();
+        metrics.Controls.Add(Metric(S.FpsMetric, fpsValue, "", "▶"), 0, 0);
+        metrics.Controls.Add(Metric(S.OnePercentLowMetric, onePercentValue, "", "▤"), 1, 0);
+        metrics.Controls.Add(Metric(S.PointOnePercentLowMetric, pointOnePercentValue, "", "▥"), 2, 0);
+        metrics.Controls.Add(Metric(S.AverageFrameTimeMetric, averageValue, "", "◷"), 3, 0);
+        AddContent(capture, metrics);
+
+        frametimeChart = new FrametimeChart
+        {
+            Width = Math.Max(480, (pageHost?.ClientSize.Width ?? 920) - 96),
+            Height = 150,
+            Margin = new Padding(0, 4, 0, 8),
+            Accent = accent,
+            GridColor = Dark ? Color.FromArgb(32, 46, 66) : Color.FromArgb(224, 232, 243),
+            ReferenceColor = Dark ? Color.FromArgb(120, 200, 170, 90) : Color.FromArgb(140, 190, 150, 60)
+        };
+        AddContent(capture, frametimeChart);
+        AddParagraph(capture, Loc.Format(S.FrameTimeChartCaption, 240));
+        body.Controls.Add(capture);
+
+        var bottleneck = Card(S.BottleneckTitle);
+        AddParagraph(bottleneck, S.BottleneckIntro);
+        bottleneckValue = new Label
+        {
+            Text = "",
+            AutoSize = true,
+            ForeColor = MainText,
+            Font = new Font("Segoe UI", 12, FontStyle.Bold),
+            MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0),
+            Margin = new Padding(0, 4, 0, 10)
+        };
+        AddContent(bottleneck, bottleneckValue);
+        gpuNoteLabel = new Label
+        {
+            Text = S.GpuUnavailable,
+            AutoSize = true,
+            ForeColor = SecondaryText,
+            Font = new Font("Segoe UI", 10),
+            MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0),
+            Margin = new Padding(0, 0, 0, 6),
+            Visible = false
+        };
+        AddContent(bottleneck, gpuNoteLabel);
+        body.Controls.Add(bottleneck);
+
+        liveMonitorRefresh = RefreshLiveMonitor;
+        RefreshLiveMonitor();
+    }
+
+    private static Label MetricValue() => new()
+    {
+        Text = "—",
+        Font = new Font("Segoe UI", 22, FontStyle.Bold),
+        ForeColor = Color.FromArgb(86, 150, 255),
+        AutoSize = true
+    };
+
+    private void ToggleCapture()
+    {
+        if (services.Frames.IsCapturing)
+        {
+            services.Frames.Stop();
+        }
+        else
+        {
+            var target = services.Performance.IsActive ? services.Performance.TargetProcessId : null;
+            if (!services.Frames.Start(target, out var errorKey, out var errorArgs))
+                services.Frames.ReportStartFailure(errorKey ?? nameof(S.CaptureFailed), errorArgs);
+        }
+        RefreshLiveMonitor();
+    }
+
+    private void RefreshLiveMonitor()
+    {
+        if (captureStateLabel is null || captureToggle is null || frametimeChart is null) return;
+
+        var snapshot = services.Frames.Snapshot();
+        var capturing = snapshot.IsCapturing;
+
+        captureStateLabel.Text = capturing
+            ? Loc.Format(S.CaptureStateOn, snapshot.Application ?? S.CaptureWaitingForGame)
+            : S.CaptureStateOff;
+        captureStateLabel.ForeColor = capturing ? SessionOnColor : SecondaryText;
+        captureToggle.Text = capturing ? S.StopCapture : S.StartCapture;
+        if (captureToggle is PillButton pill)
+        {
+            pill.Primary = capturing;
+            pill.FillTop = capturing ? ControlPaint.Light(SessionOnColor, 0.16f) : (Dark ? Color.FromArgb(38, 52, 73) : Color.FromArgb(234, 240, 248));
+            pill.FillBottom = capturing ? SessionOnColor : (Dark ? Color.FromArgb(38, 52, 73) : Color.FromArgb(234, 240, 248));
+            pill.TextColor = capturing ? Color.White : MainText;
+            pill.OutlineColor = capturing ? Color.Transparent : (Dark ? Color.FromArgb(46, 62, 86) : Color.FromArgb(214, 224, 238));
+        }
+        captureToggle.Invalidate();
+
+        if (captureStatusLabel is not null) captureStatusLabel.Text = DescribeStatus(snapshot);
+
+        var frames = snapshot.Frames;
+        if (fpsValue is not null) fpsValue.Text = frames.HasFrames ? Loc.Format(S.FpsValue, frames.Fps) : S.NoReadingYet;
+        if (onePercentValue is not null) onePercentValue.Text = frames.HasFrames ? Loc.Format(S.FpsValue, frames.OnePercentLowFps) : S.NoReadingYet;
+        if (pointOnePercentValue is not null) pointOnePercentValue.Text = frames.HasFrames ? Loc.Format(S.FpsValue, frames.PointOnePercentLowFps) : S.NoReadingYet;
+        if (averageValue is not null) averageValue.Text = frames.HasFrames ? Loc.Format(S.MillisecondsValue, frames.AverageFrameTimeMs) : S.NoReadingYet;
+
+        frametimeChart.SetSamples(snapshot.RecentFrameTimes);
+
+        if (bottleneckValue is not null) bottleneckValue.Text = DescribeBottleneck(snapshot.Bottleneck);
+        if (gpuNoteLabel is not null) gpuNoteLabel.Visible = snapshot.GpuPercent is null;
+    }
+
+    private static string DescribeStatus(LiveMonitorSnapshot snapshot)
+    {
+        if (snapshot.StatusKey is not null) return Loc.Format(snapshot.StatusKey, snapshot.StatusArgs);
+        return snapshot.State switch
+        {
+            CaptureState.Starting or CaptureState.WaitingForFrames => S.CaptureWaiting,
+            _ => string.Empty
+        };
+    }
+
+    private static string DescribeBottleneck(BottleneckAssessment assessment) => assessment.Kind switch
+    {
+        BottleneckKind.GpuLimited => Loc.Format(S.BottleneckGpu, assessment.GpuPercent ?? 0, assessment.CpuPercent, assessment.Fps),
+        BottleneckKind.CpuLimited => Loc.Format(S.BottleneckCpu, assessment.CpuPercent, assessment.GpuPercent ?? 0, assessment.Fps),
+        BottleneckKind.NearGpuLimit => Loc.Format(S.BottleneckNearGpu, assessment.GpuPercent ?? 0, assessment.CpuPercent, assessment.Fps),
+        BottleneckKind.Balanced => Loc.Format(S.BottleneckBalanced, assessment.GpuPercent ?? 0, assessment.CpuPercent, assessment.Fps),
+        _ => S.BottleneckUnknown
+    };
+}

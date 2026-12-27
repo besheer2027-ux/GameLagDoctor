@@ -26,4 +26,10 @@
     <EmbeddedResource Include="Resources\Strings_en.json" LogicalName="GameLagDoctor.Resources.Strings_en.json" />
     <EmbeddedResource Include="Resources\Strings_ar.json" LogicalName="GameLagDoctor.Resources.Strings_ar.json" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- PresentMon is Intel's console capture tool (MIT). It ships beside the app, is never linked,
+         and its Authenticode signature is checked before it is started. -->
+    <None Include="tools\presentmon\PresentMon.exe" Link="PresentMon.exe" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="tools\presentmon\LICENSE-PresentMon.txt" Link="LICENSE-PresentMon.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

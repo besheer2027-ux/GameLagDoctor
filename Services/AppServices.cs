@@ -30,6 +30,7 @@ public sealed class AppServices
     public PerformanceSessionService Performance { get; }
     public AiAdvisorService Ai { get; }
     public DefenderService Defender { get; }
+    public FrameCaptureService Frames { get; }
 
     private AppServices()
     {
@@ -50,6 +51,7 @@ public sealed class AppServices
         Performance = new PerformanceSessionService(Journal, PowerPlan, ProcessPriority, Network);
         Ai = new AiAdvisorService(Hardware, ProcessCatalog, Network);
         Defender = new DefenderService(Processes);
+        Frames = new FrameCaptureService(Processes, Metrics);
     }
 
     /// <summary>Restores the saved language before the first window is built.</summary>

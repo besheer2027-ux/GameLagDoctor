@@ -26,6 +26,7 @@ public sealed partial class MainForm : Form
     private readonly System.Windows.Forms.Timer motionTimer = new() { Interval = 16 };
     private int motionFrame;
     private readonly System.Windows.Forms.Timer uiTimer = new() { Interval = 60 };
+    private readonly System.Windows.Forms.Timer monitorTimer = new() { Interval = 85 };
     private float uiPhase;
     private readonly List<NavButton> navButtons = new();
     private readonly Dictionary<string, Control> pageCache = new();
@@ -93,11 +94,13 @@ public sealed partial class MainForm : Form
         liveTimer.Start();
         uiTimer.Tick += (_, _) => TickUi();
         uiTimer.Start();
+        monitorTimer.Tick += (_, _) => { try { liveMonitorRefresh?.Invoke(); } catch { } };
         motionTimer.Tick += (_, _) => AnimatePage();
         FormClosing += (_, _) =>
         {
-            liveTimer.Stop(); motionTimer.Stop(); uiTimer.Stop();
-            liveTimer.Dispose(); motionTimer.Dispose(); uiTimer.Dispose();
+            liveTimer.Stop(); motionTimer.Stop(); uiTimer.Stop(); monitorTimer.Stop();
+            liveTimer.Dispose(); motionTimer.Dispose(); uiTimer.Dispose(); monitorTimer.Dispose();
+            try { services.Frames.Stop(); } catch { }
             services.Performance.Restore();
         };
     }
@@ -139,10 +142,11 @@ public sealed partial class MainForm : Form
         side.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
         side.Controls.Add(new BrandPanel { Dock = DockStyle.Fill, BackColor = SidebarColor }, 0, 0);
 
-        var nav = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = false, BackColor = SidebarColor, Padding = new Padding(0, 20, 0, 0) };
+        var nav = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, BackColor = SidebarColor, Padding = new Padding(0, 20, 0, 0) };
         AddNav(nav, NavGlyph.Home, S.Overview, "home");
         AddNav(nav, NavGlyph.Device, S.DeviceDetails, "device");
         AddNav(nav, NavGlyph.Diagnostics, S.Diagnostics, "diagnostics");
+        AddNav(nav, NavGlyph.LiveMonitor, S.LiveMonitor, "live");
         AddNav(nav, NavGlyph.Boost, S.GamePerformance, "boost");
         AddNav(nav, NavGlyph.Network, S.Network, "network");
         AddNav(nav, NavGlyph.Assistant, S.AIAssistant, "ai");
@@ -307,13 +311,14 @@ public sealed partial class MainForm : Form
         pageHost.BackColor = Background;
         for (var i = 0; i < navButtons.Count; i++)
         {
-            navButtons[i].Active = i == Array.IndexOf(new[] { "home", "device", "diagnostics", "boost", "network", "ai", "security" }, page);
+            navButtons[i].Active = i == Array.IndexOf(new[] { "home", "device", "diagnostics", "live", "boost", "network", "ai", "security" }, page);
             navButtons[i].Invalidate();
         }
         var title = page switch
         {
             "device" => S.DeviceDetails,
             "diagnostics" => S.SystemDiagnostics,
+            "live" => S.LiveMonitor,
             "boost" => S.GamePerformance,
             "network" => S.Network,
             "ai" => S.AIAssistant,
@@ -326,6 +331,7 @@ public sealed partial class MainForm : Form
             {
                 "device" => S.HardwareAndWindowsDetails,
                 "diagnostics" => S.ReviewSystemHealthAndWindowsChecks,
+                "live" => S.LiveMonitorPageSubtitle,
                 "boost" => S.ChoosePracticalReversiblePerformanceSettings,
                 "network" => S.MeasureYourConnectionAndSteadyIt,
                 "ai" => S.ExplainsYourResultsAndWhatTo,
@@ -342,6 +348,7 @@ public sealed partial class MainForm : Form
             {
                 case "device": BuildDevice((FlowLayoutPanel)body); break;
                 case "diagnostics": BuildDiagnostics((FlowLayoutPanel)body); break;
+                case "live": BuildLiveMonitor((FlowLayoutPanel)body); break;
                 case "boost": BuildBoost((FlowLayoutPanel)body); break;
                 case "network": BuildNetwork((FlowLayoutPanel)body); break;
                 case "ai": BuildAssistant((FlowLayoutPanel)body); break;
@@ -367,6 +374,8 @@ public sealed partial class MainForm : Form
         if (switchMeter is { IsDisposed: false }) switchMeter.Text = "تنقل " + clock.ElapsedMilliseconds + " ms";
         if (page == "network") try { networkStateRefresh?.Invoke(); } catch { }
         if (page == "boost") try { sessionStateRefresh?.Invoke(); } catch { }
+        monitorTimer.Enabled = page == "live";
+        if (page == "live") try { liveMonitorRefresh?.Invoke(); } catch { }
     }
 
     private FlowLayoutPanel PageFlow() => new()
@@ -436,7 +445,7 @@ public sealed partial class MainForm : Form
 
     private void PrebuildPages()
     {
-        var queue = new Queue<string>(new[] { "device", "diagnostics", "boost", "network", "ai", "security" });
+        var queue = new Queue<string>(new[] { "device", "diagnostics", "live", "boost", "network", "ai", "security" });
         var builder = new System.Windows.Forms.Timer { Interval = 250 };
         builder.Tick += (_, _) =>
         {
@@ -451,6 +460,7 @@ public sealed partial class MainForm : Form
                 {
                     case "device": BuildDevice(flow); break;
                     case "diagnostics": BuildDiagnostics(flow); break;
+                    case "live": BuildLiveMonitor(flow); break;
                     case "boost": BuildBoost(flow); break;
                     case "network": BuildNetwork(flow); break;
                     case "ai": BuildAssistant(flow); break;

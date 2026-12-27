@@ -34,6 +34,9 @@ public sealed class PerformanceSessionService
         this.network = network;
     }
 
+    /// <summary>The process the running session belongs to, when the Live Monitor wants to follow it.</summary>
+    public int? TargetProcessId => targetProcessId;
+
     /// <summary>Called at startup: adopts any session left behind by 1.9.1 and undoes a session that never ended cleanly.</summary>
     public void RestorePending()
     {
