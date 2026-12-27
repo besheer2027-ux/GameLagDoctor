@@ -2,6 +2,7 @@ using System.Diagnostics;
 using GameLagDoctor.Core;
 using GameLagDoctor.Core.Formatting;
 using GameLagDoctor.Models;
+using GameLagDoctor.Services;
 
 namespace GameLagDoctor.UI;
 
@@ -9,6 +10,8 @@ public sealed partial class MainForm
 {
     private Label? sessionStateLabel, sessionRemainingLabel;
     private ComboBox? sessionDurationBox;
+    private Label? benchmarkLabel;
+    private Button? benchmarkButton;
     private CheckBox? autoStopBox;
     private Button? sessionToggle;
     private Action? sessionStateRefresh;
@@ -110,6 +113,8 @@ public sealed partial class MainForm
         row.Controls.Add(SecondaryAction(S.RefreshApps, () => RefreshProcessList(list)));
         row.Controls.Add(SecondaryAction(S.CloseCheckedApps, () => CloseCheckedApps(list)));
         row.Controls.Add(Action(S.StartPerformanceSession, () => StartGameSession(list)));
+        benchmarkButton = SecondaryAction(S.BenchmarkButton, () => RunBenchmark(list));
+        row.Controls.Add(benchmarkButton);
         row.Controls.Add(SecondaryAction(S.StopAndRestore, StopGameSession));
 
         // The session state, in the same shape as the network page: a green control while it runs,
@@ -171,11 +176,79 @@ public sealed partial class MainForm
             Margin = new Padding(0, 0, 0, 10)
         };
         AddContent(session, sessionRemainingLabel);
+        benchmarkLabel = new Label
+        {
+            Text = S.BenchmarkIntro,
+            AutoSize = true,
+            ForeColor = SecondaryText,
+            Font = new Font("Segoe UI", 10.5f),
+            MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0),
+            Margin = new Padding(0, 0, 0, 10)
+        };
+        AddContent(session, benchmarkLabel);
         AddContent(session, list);
         AddContent(session, row);
         body.Controls.Add(session);
         RefreshSessionState();
         RefreshProcessList(list);
+    }
+
+    /// <summary>
+    /// Two one-minute windows on the same game: one with the session off, one with it on. The
+    /// result is printed with the sample sizes behind it, and "no measurable difference" is a
+    /// result, not a failure.
+    /// </summary>
+    private async void RunBenchmark(ListView list)
+    {
+        if (benchmarkLabel is null) return;
+        if (list.SelectedItems.Count != 1 || list.SelectedItems[0].Tag is not ProcessInfoItem target)
+        {
+            benchmarkLabel.Text = S.SelectOneGameToMeasure;
+            return;
+        }
+
+        if (benchmarkButton is not null) benchmarkButton.Enabled = false;
+        try
+        {
+            benchmarkLabel.Text = Loc.Format(S.BenchmarkBaselineStage, SessionBenchmarkService.WindowSeconds);
+            var baseline = await Task.Run(() => services.Benchmark.Measure(target.Id, target.Name, CancellationToken.None));
+
+            benchmarkLabel.Text = Loc.Format(S.BenchmarkAfterStage, SessionBenchmarkService.WindowSeconds);
+            services.Performance.Apply(target, preferGpu: true, SelectedDuration());
+            sessionStateRefresh?.Invoke();
+
+            var after = await Task.Run(() => services.Benchmark.Measure(target.Id, target.Name, CancellationToken.None));
+            benchmarkLabel.Text = DescribeBenchmark(services.Benchmark.Compare(baseline, after));
+        }
+        catch (Exception ex)
+        {
+            benchmarkLabel.Text = Loc.Format(S.BenchmarkFailed, ex.Message);
+        }
+        finally
+        {
+            if (benchmarkButton is not null) benchmarkButton.Enabled = true;
+            sessionStateRefresh?.Invoke();
+        }
+    }
+
+    private static string DescribeBenchmark(BenchmarkResult result)
+    {
+        var baseline = result.Baseline;
+        var after = result.After;
+        if (!result.Meaningful)
+        {
+            return Loc.Format(S.BenchmarkNoDifference,
+                baseline.AverageFps, after.AverageFps,
+                baseline.Frames, after.Frames,
+                baseline.OnePercentLowFps, after.OnePercentLowFps);
+        }
+
+        var percent = baseline.AverageFps > 0 ? 100.0 * result.FpsDelta / baseline.AverageFps : 0;
+        return Loc.Format(S.BenchmarkChange,
+            baseline.AverageFps, after.AverageFps, result.FpsDelta, percent,
+            baseline.OnePercentLowFps, after.OnePercentLowFps,
+            baseline.WorstFrameMs, after.WorstFrameMs,
+            baseline.Seconds, after.Seconds);
     }
 
     /// <summary>The length picked in the session card, or null for no timer.</summary>

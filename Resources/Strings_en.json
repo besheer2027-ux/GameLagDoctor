@@ -502,5 +502,13 @@
   "CpuShareText": "{0:0}% of the machine ({1:0.0} cores)",
   "CpuNotMeasured": "not measured",
   "BusiestThreadText": "{0:0}% of one core",
-  "LatencyStoppedAge": "stopped · {0} samples · last reading {1:0} s ago"
+  "LatencyStoppedAge": "stopped · {0} samples · last reading {1:0} s ago",
+  "BenchmarkButton": "Measure before and after",
+  "BenchmarkIntro": "Measure the same game twice, once with the session off and once with it on, and print the real difference - including when there is none.",
+  "BenchmarkBaselineStage": "Measuring the baseline: {0} seconds with the changes off. Leave the game running.",
+  "BenchmarkAfterStage": "Applying the session, then measuring {0} seconds with the changes on. Leave the game running.",
+  "BenchmarkNoDifference": "No measurable difference: {0:0.0} FPS before, {1:0.0} FPS after, from {2} and {3} real frames. 1% low {4:0.0} → {5:0.0}. On this machine the tweaks bought nothing.",
+  "BenchmarkChange": "{0:0.0} FPS before, {1:0.0} FPS after: {2:+0.0;-0.0} FPS ({3:+0.0;-0.0}%). 1% low {4:0.0} → {5:0.0}, worst frame {6:0} ms → {7:0} ms, measured over {8:0} s and {9:0} s of real frames.",
+  "BenchmarkFailed": "The measurement stopped: {0}",
+  "SelectOneGameToMeasure": "Select one game in the list first."
 }

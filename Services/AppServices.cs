@@ -35,6 +35,7 @@ public sealed class AppServices
     public DisplayRefreshService Display { get; }
     public ProcessActivityService Machine { get; }
     public LatencyService Latency { get; }
+    public SessionBenchmarkService Benchmark { get; }
 
     private AppServices()
     {
@@ -60,6 +61,7 @@ public sealed class AppServices
         Display = new DisplayRefreshService(new DisplayRefreshReader());
         Machine = new ProcessActivityService();
         Latency = new LatencyService();
+        Benchmark = new SessionBenchmarkService(Frames);
     }
 
     /// <summary>Restores the saved language before the first window is built.</summary>

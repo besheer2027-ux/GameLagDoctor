@@ -511,4 +511,12 @@ public static class S
     public static string CpuNotMeasured => Loc.T("CpuNotMeasured");
     public static string BusiestThreadText => Loc.T("BusiestThreadText");
     public static string LatencyStoppedAge => Loc.T("LatencyStoppedAge");
+    public static string BenchmarkButton => Loc.T("BenchmarkButton");
+    public static string BenchmarkIntro => Loc.T("BenchmarkIntro");
+    public static string BenchmarkBaselineStage => Loc.T("BenchmarkBaselineStage");
+    public static string BenchmarkAfterStage => Loc.T("BenchmarkAfterStage");
+    public static string BenchmarkNoDifference => Loc.T("BenchmarkNoDifference");
+    public static string BenchmarkChange => Loc.T("BenchmarkChange");
+    public static string BenchmarkFailed => Loc.T("BenchmarkFailed");
+    public static string SelectOneGameToMeasure => Loc.T("SelectOneGameToMeasure");
 }
