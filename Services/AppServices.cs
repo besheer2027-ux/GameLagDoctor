@@ -37,6 +37,9 @@ public sealed class AppServices
     public LatencyService Latency { get; }
     public SessionBenchmarkService Benchmark { get; }
     public BackgroundLoadService Background { get; }
+    public GameProfileService Profiles { get; }
+    public StartupRegistrationService Startup { get; }
+    public AutoApplyService AutoApply { get; }
 
     private AppServices()
     {
@@ -64,6 +67,9 @@ public sealed class AppServices
         Latency = new LatencyService();
         Benchmark = new SessionBenchmarkService(Frames);
         Background = new BackgroundLoadService(Wmi, PowerShell, Journal);
+        Profiles = new GameProfileService(AppPaths.ProfilesFile);
+        Startup = new StartupRegistrationService(Registry);
+        AutoApply = new AutoApplyService(Profiles, Performance, Frames);
     }
 
     /// <summary>Restores the saved language before the first window is built.</summary>

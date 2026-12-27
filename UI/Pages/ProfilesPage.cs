@@ -1,0 +1,378 @@
+using GameLagDoctor.Core;
+using GameLagDoctor.Models;
+using GameLagDoctor.Services;
+
+namespace GameLagDoctor.UI;
+
+public sealed partial class MainForm
+{
+    private ListView? profileList;
+    private Label? profileCountLabel, overlayStateLabel, overlayPositionLabel, backgroundStateLabel;
+    private Button? overlayToggleButton, overlayLockButton;
+    private CheckBox? startWithWindowsBox;
+    private Action? profileStateRefresh;
+    private bool refreshingProfiles;
+
+    private void BuildProfiles(FlowLayoutPanel body)
+    {
+        var games = Card(S.ProfilesCardTitle);
+        AddParagraph(games, S.ProfilesIntro);
+        AddParagraph(games, S.AutoApplyMasterIntro);
+
+        var master = new CheckBox
+        {
+            Text = S.AutoApplyMaster,
+            AutoSize = true,
+            Checked = services.Profiles.AutoApply,
+            ForeColor = MainText,
+            Font = new Font("Segoe UI", 10.5f),
+            Margin = new Padding(0, 2, 0, 12)
+        };
+        master.CheckedChanged += (_, _) =>
+        {
+            services.Profiles.AutoApply = master.Checked;
+            SetStatus(master.Checked ? S.AutoApplyMaster : S.AutoApplyOff);
+            RefreshProfilesPage();
+        };
+        AddContent(games, master);
+
+        profileList = new ListView
+        {
+            Width = Math.Max(480, (pageHost?.ClientSize.Width ?? 920) - 90),
+            Height = 210,
+            View = View.Details,
+            FullRowSelect = true,
+            GridLines = false,
+            HideSelection = false,
+            MultiSelect = false,
+            Font = new Font("Segoe UI", 10),
+            BackColor = Dark ? Color.FromArgb(17, 27, 43) : Color.FromArgb(246, 249, 253),
+            ForeColor = MainText,
+            BorderStyle = BorderStyle.None,
+            Margin = new Padding(0, 4, 0, 10)
+        };
+        profileList.Columns.Add(S.ProfileColumnGame, 200);
+        profileList.Columns.Add(S.ProfileColumnExecutable, 330);
+        profileList.Columns.Add(S.ProfileColumnAutoApply, 110);
+        profileList.Columns.Add(S.ProfileColumnOverlay, 100);
+        profileList.Columns.Add(S.ProfileColumnState, 120);
+        AddContent(games, profileList);
+
+        var row = ButtonRow();
+        row.Controls.Add(Action(S.AddRunningApp, AddRunningGame));
+        row.Controls.Add(SecondaryAction(S.ToggleAutoApply, ToggleSelectedAutoApply));
+        row.Controls.Add(SecondaryAction(S.ToggleOverlay, ToggleSelectedOverlay));
+        row.Controls.Add(SecondaryAction(S.RemoveProfile, RemoveSelectedProfile));
+        row.Controls.Add(SecondaryAction(S.RefreshApps, RefreshProfilesPage));
+        AddContent(games, row);
+
+        profileCountLabel = new Label
+        {
+            Text = string.Empty,
+            AutoSize = true,
+            ForeColor = SecondaryText,
+            Font = new Font("Segoe UI", 10.5f),
+            MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0),
+            Margin = new Padding(0, 4, 0, 4)
+        };
+        AddContent(games, profileCountLabel);
+        body.Controls.Add(games);
+
+        body.Controls.Add(BuildOverlayCard());
+        body.Controls.Add(BuildBackgroundCard());
+
+        profileStateRefresh = RefreshProfilesPage;
+        RefreshProfilesPage();
+    }
+
+    private TableLayoutPanel BuildOverlayCard()
+    {
+        var overlay = Card(S.OverlayCardTitle);
+        AddParagraph(overlay, S.OverlayIntro);
+
+        var stateRow = new FlowLayoutPanel { AutoSize = true, BackColor = CardColor, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 0, 0, 8) };
+        overlayStateLabel = new Label { AutoSize = true, Font = new Font("Segoe UI", 12.5f, FontStyle.Bold), Margin = new Padding(0, 9, 16, 0) };
+        overlayToggleButton = MakeButton(string.Empty, () =>
+        {
+            OverlayHost.Current.Toggle();
+            RefreshProfilesPage();
+        }, SessionOnColor, Color.White);
+        overlayToggleButton.AutoSize = true;
+        overlayToggleButton.MinimumSize = new Size(190, 44);
+        overlayToggleButton.Margin = new Padding(0);
+        stateRow.Controls.Add(overlayStateLabel);
+        stateRow.Controls.Add(overlayToggleButton);
+        AddContent(overlay, stateRow);
+
+        AddParagraph(overlay, S.OverlayHotkeyLine);
+        AddParagraph(overlay, S.OverlayLimitation);
+
+        AddContent(overlay, new Label { Text = S.OverlayNumbers, AutoSize = true, ForeColor = MainText, Font = new Font("Segoe UI", 10.5f), Margin = new Padding(0, 2, 0, 6) });
+        var metricsRow = new FlowLayoutPanel { AutoSize = true, BackColor = CardColor, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 0, 0, 10) };
+        var settings = OverlayHost.Current.Settings;
+        CheckBox MetricBox(string title, bool value, Action<bool> apply)
+        {
+            var box = new CheckBox { Text = title, AutoSize = true, Checked = value, ForeColor = MainText, Font = new Font("Segoe UI", 10.5f), Margin = new Padding(0, 0, 22, 0) };
+            box.CheckedChanged += (_, _) => { apply(box.Checked); OverlayHost.Current.ApplyMetrics(); };
+            return box;
+        }
+        metricsRow.Controls.Add(MetricBox(S.OverlayFpsLabel, settings.ShowFps, value => settings.ShowFps = value));
+        metricsRow.Controls.Add(MetricBox(S.OverlayOnePercentLow, settings.ShowOnePercentLow, value => settings.ShowOnePercentLow = value));
+        metricsRow.Controls.Add(MetricBox(S.OverlayFrameTime, settings.ShowFrameTime, value => settings.ShowFrameTime = value));
+        metricsRow.Controls.Add(MetricBox(S.OverlayWorstFrame, settings.ShowWorstFrame, value => settings.ShowWorstFrame = value));
+        AddContent(overlay, metricsRow);
+
+        var sizeRow = new FlowLayoutPanel { AutoSize = true, BackColor = CardColor, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 0, 0, 10) };
+        sizeRow.Controls.Add(new Label { Text = S.OverlaySize, AutoSize = true, ForeColor = MainText, Font = new Font("Segoe UI", 10.5f), Margin = new Padding(0, 10, 10, 0) });
+        var sizeBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150, Font = new Font("Segoe UI", 10.5f), Margin = new Padding(0, 6, 18, 0) };
+        sizeBox.Items.AddRange(new object[] { S.OverlaySizeSmall, S.OverlaySizeMedium, S.OverlaySizeLarge });
+        sizeBox.SelectedIndex = settings.Scale <= 0.85f ? 0 : settings.Scale >= 1.25f ? 2 : 1;
+        sizeBox.SelectedIndexChanged += (_, _) => OverlayHost.Current.ApplyScale(sizeBox.SelectedIndex switch { 0 => 0.8f, 2 => 1.4f, _ => 1.0f });
+        sizeRow.Controls.Add(sizeBox);
+
+        sizeRow.Controls.Add(new Label { Text = S.OverlayBackground, AutoSize = true, ForeColor = MainText, Font = new Font("Segoe UI", 10.5f), Margin = new Padding(0, 10, 10, 0) });
+        var opacityBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150, Font = new Font("Segoe UI", 10.5f), Margin = new Padding(0, 6, 0, 0) };
+        opacityBox.Items.AddRange(new object[] { S.OverlayOpacityLight, S.OverlayOpacityMedium, S.OverlayOpacitySolid });
+        opacityBox.SelectedIndex = settings.OpacityPercent <= 60 ? 0 : settings.OpacityPercent >= 100 ? 2 : 1;
+        opacityBox.SelectedIndexChanged += (_, _) => OverlayHost.Current.ApplyOpacity(opacityBox.SelectedIndex switch { 0 => 55, 2 => 100, _ => 88 });
+        sizeRow.Controls.Add(opacityBox);
+        AddContent(overlay, sizeRow);
+
+        var lockRow = ButtonRow();
+        overlayLockButton = SecondaryAction(S.OverlayLockAction, () =>
+        {
+            OverlayHost.Current.ToggleLock();
+            RefreshProfilesPage();
+        });
+        lockRow.Controls.Add(overlayLockButton);
+        AddContent(overlay, lockRow);
+
+        overlayPositionLabel = new Label
+        {
+            Text = string.Empty,
+            AutoSize = true,
+            ForeColor = SecondaryText,
+            Font = new Font("Segoe UI", 10.5f),
+            MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0),
+            Margin = new Padding(0, 0, 0, 6)
+        };
+        AddContent(overlay, overlayPositionLabel);
+        AddParagraph(overlay, S.OverlayMetricsHint);
+        return overlay;
+    }
+
+    private TableLayoutPanel BuildBackgroundCard()
+    {
+        var background = Card(S.BackgroundCardTitle);
+        AddParagraph(background, S.BackgroundIntro);
+        AddParagraph(background, S.BackgroundNotAService);
+
+        startWithWindowsBox = new CheckBox
+        {
+            Text = S.BackgroundStart,
+            AutoSize = true,
+            Checked = services.Startup.IsRegistered,
+            ForeColor = MainText,
+            Font = new Font("Segoe UI", 10.5f),
+            Margin = new Padding(0, 2, 0, 8)
+        };
+        startWithWindowsBox.CheckedChanged += (_, _) => ToggleStartWithWindows(startWithWindowsBox.Checked);
+        AddContent(background, startWithWindowsBox);
+
+        backgroundStateLabel = new Label
+        {
+            Text = string.Empty,
+            AutoSize = true,
+            ForeColor = SecondaryText,
+            Font = new Font("Segoe UI", 10.5f),
+            MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0),
+            Margin = new Padding(0, 0, 0, 4)
+        };
+        AddContent(background, backgroundStateLabel);
+        return background;
+    }
+
+    private void ToggleStartWithWindows(bool wanted)
+    {
+        if (refreshingProfiles) return;
+        try
+        {
+            var success = wanted ? services.Startup.Register(out var error) : services.Startup.Unregister(out error);
+            if (!success)
+            {
+                Error(Loc.Format(S.BackgroundRegisterFailed, error ?? string.Empty));
+                refreshingProfiles = true;
+                try { if (startWithWindowsBox is not null) startWithWindowsBox.Checked = services.Startup.IsRegistered; }
+                finally { refreshingProfiles = false; }
+            }
+            else SetStatus(wanted ? S.BackgroundRegistered : S.BackgroundNotRegistered);
+        }
+        catch (Exception ex) { Error(ex.Message); }
+        RefreshProfilesPage();
+    }
+
+    /// <summary>Redraws the list and every state line on the page from what is actually true now.</summary>
+    private void RefreshProfilesPage()
+    {
+        if (refreshingProfiles) return;
+        refreshingProfiles = true;
+        try
+        {
+            if (profileList is not null)
+            {
+                var selected = (profileList.SelectedItems.Count == 1 ? profileList.SelectedItems[0].Tag as GameProfile : null)?.Id;
+                profileList.BeginUpdate();
+                profileList.Items.Clear();
+                foreach (var profile in services.Profiles.Profiles)
+                {
+                    var running = services.Profiles.IsRunning(profile);
+                    var item = new ListViewItem(profile.Name) { Tag = profile };
+                    item.SubItems.Add(string.IsNullOrWhiteSpace(profile.ExecutablePath) ? profile.MatchName : profile.ExecutablePath);
+                    item.SubItems.Add(profile.AutoApply ? S.ProfileOn : S.ProfileOff);
+                    item.SubItems.Add(profile.ShowOverlay ? S.ProfileOn : S.ProfileOff);
+                    item.SubItems.Add(running ? S.ProfileStateRunning : S.ProfileStateNotRunning);
+                    if (running) item.ForeColor = SessionOnColor;
+                    if (selected is not null && profile.Id == selected) item.Selected = true;
+                    profileList.Items.Add(item);
+                }
+                profileList.EndUpdate();
+            }
+
+            if (profileCountLabel is not null)
+                profileCountLabel.Text = services.Profiles.Profiles.Count == 0
+                    ? S.ProfilesEmpty
+                    : Loc.Format(S.ProfileCount, services.Profiles.Profiles.Count);
+
+            var overlay = OverlayHost.Current;
+            if (overlayStateLabel is not null)
+            {
+                overlayStateLabel.Text = overlay.IsVisible ? S.OverlayOn : S.OverlayOff;
+                overlayStateLabel.ForeColor = overlay.IsVisible ? SessionOnColor : SecondaryText;
+            }
+            if (overlayToggleButton is not null)
+            {
+                overlayToggleButton.Text = overlay.IsVisible ? S.OverlayHide : S.OverlayShow;
+                if (overlayToggleButton is PillButton pill)
+                {
+                    pill.Primary = overlay.IsVisible;
+                    pill.FillTop = overlay.IsVisible ? ControlPaint.Light(SessionOnColor, 0.16f) : (Dark ? Color.FromArgb(38, 52, 73) : Color.FromArgb(234, 240, 248));
+                    pill.FillBottom = overlay.IsVisible ? SessionOnColor : (Dark ? Color.FromArgb(38, 52, 73) : Color.FromArgb(234, 240, 248));
+                    pill.TextColor = overlay.IsVisible ? Color.White : MainText;
+                    pill.OutlineColor = overlay.IsVisible ? Color.Transparent : (Dark ? Color.FromArgb(46, 62, 86) : Color.FromArgb(214, 224, 238));
+                }
+                overlayToggleButton.Invalidate();
+            }
+            if (overlayLockButton is not null)
+                overlayLockButton.Text = overlay.Settings.Locked ? S.OverlayLockAction : S.OverlayUnlockAction;
+            if (overlayPositionLabel is not null)
+            {
+                overlayPositionLabel.Text = overlay.Settings.Locked
+                    ? Loc.Format(S.OverlayPosition, overlay.CurrentScreen ?? "-", overlay.Settings.X, overlay.Settings.Y)
+                    : S.OverlayUnlocked;
+            }
+
+            if (startWithWindowsBox is not null) startWithWindowsBox.Checked = services.Startup.IsRegistered;
+            if (backgroundStateLabel is not null)
+                backgroundStateLabel.Text = services.Startup.IsRegistered ? S.BackgroundRegistered : S.BackgroundNotRegistered;
+        }
+        finally { refreshingProfiles = false; }
+    }
+
+    private GameProfile? SelectedProfile()
+    {
+        if (profileList is null || profileList.SelectedItems.Count != 1) return null;
+        return profileList.SelectedItems[0].Tag as GameProfile;
+    }
+
+    private void ToggleSelectedAutoApply()
+    {
+        if (SelectedProfile() is not { } profile) { SetStatus(S.ProfileSelectOne); return; }
+        services.Profiles.Update(profile with { AutoApply = !profile.AutoApply });
+        SetStatus(profile.AutoApply ? S.ProfileAutoApplyOff : S.ProfileAutoApplyOn);
+        RefreshProfilesPage();
+    }
+
+    private void ToggleSelectedOverlay()
+    {
+        if (SelectedProfile() is not { } profile) { SetStatus(S.ProfileSelectOne); return; }
+        services.Profiles.Update(profile with { ShowOverlay = !profile.ShowOverlay });
+        SetStatus(profile.ShowOverlay ? S.ProfileOverlayOff : S.ProfileOverlayOn);
+        RefreshProfilesPage();
+    }
+
+    private void RemoveSelectedProfile()
+    {
+        if (SelectedProfile() is not { } profile) { SetStatus(S.ProfileSelectOne); return; }
+        services.Profiles.Remove(profile.Id);
+        SetStatus(Loc.Format(S.ProfileRemovedMessage, profile.Name));
+        RefreshProfilesPage();
+    }
+
+    private void AddRunningGame()
+    {
+        if (PromptForGame() is not { } app) return;
+        var profile = services.Profiles.Add(app);
+        SetStatus(Loc.Format(S.ProfileSaved, profile.Name));
+        RefreshProfilesPage();
+    }
+
+    /// <summary>The picker: the same visible user apps the performance session offers, read off the UI thread.</summary>
+    private ProcessInfoItem? PromptForGame()
+    {
+        using var dialog = new Form
+        {
+            Text = S.ChooseGameToAdd,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            StartPosition = FormStartPosition.CenterParent,
+            MinimizeBox = false,
+            MaximizeBox = false,
+            ShowInTaskbar = false,
+            ClientSize = new Size(680, 470),
+            BackColor = Dark ? bg : lightBg,
+            ForeColor = MainText,
+            Font = new Font("Segoe UI", 10.5f)
+        };
+        var list = new ListView
+        {
+            Bounds = new Rectangle(18, 18, 644, 360),
+            View = View.Details,
+            FullRowSelect = true,
+            MultiSelect = false,
+            HideSelection = false,
+            Font = new Font("Segoe UI", 10),
+            BackColor = Dark ? Color.FromArgb(14, 22, 36) : Color.White,
+            ForeColor = MainText
+        };
+        list.Columns.Add(S.ProfileColumnGame, 220);
+        list.Columns.Add(S.Path, 400);
+        var hint = new Label { Text = S.NoRunningAppsFound, Bounds = new Rectangle(18, 388, 460, 50), ForeColor = SecondaryText, AutoSize = false };
+        var ok = new Button { Text = S.Save, DialogResult = DialogResult.OK, Bounds = new Rectangle(470, 400, 90, 40), FlatStyle = FlatStyle.Flat, BackColor = accent, ForeColor = Color.White, Font = new Font("Segoe UI", 10, FontStyle.Bold), Enabled = false };
+        var cancel = new Button { Text = S.Cancel, DialogResult = DialogResult.Cancel, Bounds = new Rectangle(572, 400, 90, 40), FlatStyle = FlatStyle.Flat, BackColor = Dark ? Color.FromArgb(38, 52, 73) : Color.FromArgb(234, 240, 248), ForeColor = MainText };
+        ok.FlatAppearance.BorderSize = 0;
+        cancel.FlatAppearance.BorderSize = 0;
+        dialog.Controls.AddRange(new Control[] { list, hint, ok, cancel });
+        dialog.AcceptButton = ok;
+        dialog.CancelButton = cancel;
+        list.SelectedIndexChanged += (_, _) => ok.Enabled = list.SelectedItems.Count == 1;
+
+        dialog.Shown += async (_, _) =>
+        {
+            try
+            {
+                var apps = await Task.Run(() => services.ProcessCatalog.GetRunningUserProcesses());
+                if (dialog.IsDisposed || list.IsDisposed) return;
+                foreach (var app in apps)
+                {
+                    var item = new ListViewItem(app.Name) { Tag = app };
+                    item.SubItems.Add(app.Path ?? string.Empty);
+                    list.Items.Add(item);
+                }
+                hint.Text = apps.Count == 0 ? S.NoRunningAppsFound : string.Empty;
+            }
+            catch { }
+        };
+
+        if (dialog.ShowDialog(this) != DialogResult.OK || list.SelectedItems.Count != 1) return null;
+        return list.SelectedItems[0].Tag as ProcessInfoItem;
+    }
+}

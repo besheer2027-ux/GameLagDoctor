@@ -35,6 +35,16 @@ public sealed partial class MainForm : Form
     private readonly AppServices services = AppServices.Current;
     private NotifyIcon? tray;
 
+    /// <summary>In background mode the window hides to the tray instead of ending the watcher.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool HideOnClose { get; set; }
+
+    /// <summary>How often the saved games are looked for. Two seconds is cheap: one name lookup per profile.</summary>
+    private readonly System.Windows.Forms.Timer profileTimer = new() { Interval = 2000 };
+
+    /// <summary>True when the overlay on screen was opened for a saved game, so a game closing hides it again.</summary>
+    private bool overlayOpenedForGame;
+
     private bool Dark => AppTheme.IsDark;
 
     private void ApplyPalette()
@@ -62,7 +72,7 @@ public sealed partial class MainForm : Form
         Text = "GameLagDoctor";
         MinimumSize = new Size(1080, 720);
         Size = new Size(1440, 900);
-        if (LoadAppIcon() is { } appIcon) Icon = appIcon;
+        if (AppIcon.Load() is { } appIcon) Icon = appIcon;
         StartPosition = FormStartPosition.CenterScreen;
         Font = new Font("Segoe UI", 10.5f);
         DoubleBuffered = true;
@@ -85,22 +95,41 @@ public sealed partial class MainForm : Form
             try { UpdateSessionTimer(); } catch { }
             try
             {
-                if (services.Performance.CheckTargetExited())
+                if (services.AutoApply.CheckTargetExit(out var closed))
                 {
-                    SetStatus(S.GameClosedCPUPriorityAndPower);
+                    SetStatus(string.IsNullOrWhiteSpace(closed) ? S.GameClosedCPUPriorityAndPower : Loc.Format(S.AutoApplyRestored, closed));
+                    if (overlayOpenedForGame)
+                    {
+                        OverlayHost.Current.Hide();
+                        overlayOpenedForGame = false;
+                    }
                     sessionStateRefresh?.Invoke();
+                    profileStateRefresh?.Invoke();
                 }
             }
             catch { }
         };
         liveTimer.Start();
+        profileTimer.Tick += (_, _) => WatchSavedGames();
+        profileTimer.Start();
         uiTimer.Tick += (_, _) => TickUi();
         uiTimer.Start();
         monitorTimer.Tick += (_, _) => { try { liveMonitorRefresh?.Invoke(); } catch { } };
         motionTimer.Tick += (_, _) => AnimatePage();
-        FormClosing += (_, _) =>
+        FormClosing += (_, e) =>
         {
+            if (HideOnClose && e.CloseReason == CloseReason.UserClosing)
+            {
+                // Background mode: the tray already belongs to the watcher, so this only hides the
+                // window instead of creating a second icon or ending the watcher.
+                e.Cancel = true;
+                Hide();
+                SetStatus(S.BackgroundStillWatching);
+                return;
+            }
             try { if (tray is not null) { tray.Visible = false; tray.Dispose(); tray = null; } } catch { }
+            profileTimer.Stop(); profileTimer.Dispose();
+            OverlayHost.Shutdown();
             liveTimer.Stop(); motionTimer.Stop(); uiTimer.Stop(); monitorTimer.Stop();
             liveTimer.Dispose(); motionTimer.Dispose(); uiTimer.Dispose(); monitorTimer.Dispose();
             try { services.Frames.Stop(); } catch { }
@@ -164,6 +193,7 @@ public sealed partial class MainForm : Form
         AddNav(nav, NavGlyph.Diagnostics, S.Diagnostics, "diagnostics");
         AddNav(nav, NavGlyph.LiveMonitor, S.LiveMonitor, "live");
         AddNav(nav, NavGlyph.Boost, S.GamePerformance, "boost");
+        AddNav(nav, NavGlyph.Profiles, S.GameProfiles, "profiles");
         AddNav(nav, NavGlyph.Network, S.Network, "network");
         AddNav(nav, NavGlyph.Assistant, S.AIAssistant, "ai");
         AddNav(nav, NavGlyph.Security, S.Security, "security");
@@ -332,7 +362,7 @@ public sealed partial class MainForm : Form
         pageHost.BackColor = Background;
         for (var i = 0; i < navButtons.Count; i++)
         {
-            navButtons[i].Active = i == Array.IndexOf(new[] { "home", "device", "diagnostics", "live", "boost", "network", "ai", "security" }, page);
+            navButtons[i].Active = i == Array.IndexOf(new[] { "home", "device", "diagnostics", "live", "boost", "profiles", "network", "ai", "security" }, page);
             navButtons[i].Invalidate();
         }
         var title = page switch
@@ -341,6 +371,7 @@ public sealed partial class MainForm : Form
             "diagnostics" => S.SystemDiagnostics,
             "live" => S.LiveMonitor,
             "boost" => S.GamePerformance,
+            "profiles" => S.GameProfiles,
             "network" => S.Network,
             "ai" => S.AIAssistant,
             "security" => S.SecurityCenter,
@@ -354,6 +385,7 @@ public sealed partial class MainForm : Form
                 "diagnostics" => S.ReviewSystemHealthAndWindowsChecks,
                 "live" => S.LiveMonitorPageSubtitle,
                 "boost" => S.ChoosePracticalReversiblePerformanceSettings,
+                "profiles" => S.GameProfilesPageSubtitle,
                 "network" => S.MeasureYourConnectionAndSteadyIt,
                 "ai" => S.ExplainsYourResultsAndWhatTo,
                 "security" => S.RunAScanWithMicrosoftDefender,
@@ -373,6 +405,7 @@ public sealed partial class MainForm : Form
                 case "diagnostics": BuildDiagnostics((FlowLayoutPanel)body); break;
                 case "live": BuildLiveMonitor((FlowLayoutPanel)body); break;
                 case "boost": BuildBoost((FlowLayoutPanel)body); break;
+                case "profiles": BuildProfiles((FlowLayoutPanel)body); break;
                 case "network": BuildNetwork((FlowLayoutPanel)body); break;
                 case "ai": BuildAssistant((FlowLayoutPanel)body); break;
                 case "security": BuildSecurity((FlowLayoutPanel)body); break;
@@ -399,6 +432,7 @@ public sealed partial class MainForm : Form
         if (switchMeter is { IsDisposed: false }) switchMeter.Text = Loc.Format(S.NavigationTiming, clock.Elapsed.TotalMilliseconds);
         if (page == "network") try { networkStateRefresh?.Invoke(); } catch { }
         if (page == "boost") try { sessionStateRefresh?.Invoke(); } catch { }
+        if (page == "profiles") try { profileStateRefresh?.Invoke(); } catch { }
         monitorTimer.Enabled = page == "live";
         if (page == "live")
         {
@@ -490,7 +524,7 @@ public sealed partial class MainForm : Form
 
     private void PrebuildPages()
     {
-        var queue = new Queue<string>(new[] { "device", "diagnostics", "live", "boost", "network", "ai", "security" });
+        var queue = new Queue<string>(new[] { "device", "diagnostics", "live", "boost", "profiles", "network", "ai", "security" });
         var builder = new System.Windows.Forms.Timer { Interval = 400 };
         builder.Tick += (_, _) =>
         {
@@ -507,6 +541,7 @@ public sealed partial class MainForm : Form
                     case "diagnostics": BuildDiagnostics(flow); break;
                     case "live": BuildLiveMonitor(flow); break;
                     case "boost": BuildBoost(flow); break;
+                    case "profiles": BuildProfiles(flow); break;
                     case "network": BuildNetwork(flow); break;
                     case "ai": BuildAssistant(flow); break;
                     default: BuildSecurity(flow); break;
@@ -721,6 +756,28 @@ public sealed partial class MainForm : Form
         try { System.Media.SystemSounds.Exclamation.Play(); } catch { }
     }
 
+    /// <summary>
+    /// Prepares a saved game the moment it starts. It goes through the same session path as one
+    /// he starts by hand, so every change is in the journal and is put back when the game closes.
+    /// </summary>
+    private void WatchSavedGames()
+    {
+        try
+        {
+            if (services.AutoApply.Poll() is not { } result) return;
+            SetStatus(Loc.Format(S.AutoApplyDone, result.Application));
+            NotifySession(S.GameProfiles, Loc.Format(S.AutoApplyDone, result.Application));
+            if (result.Profile.ShowOverlay)
+            {
+                OverlayHost.Current.Show();
+                overlayOpenedForGame = true;
+            }
+            sessionStateRefresh?.Invoke();
+            profileStateRefresh?.Invoke();
+        }
+        catch { }
+    }
+
     private void SetStatus(string message)
     {
         if (statusLabel != null) statusLabel.Text = message;
@@ -810,16 +867,6 @@ public sealed partial class MainForm : Form
             using var pen = new Pen(control.BackColor, 1.8f);
             g.DrawEllipse(pen, Rectangle.Inflate(box, -3, -3));
         }
-    }
-
-    private static Icon? LoadAppIcon()
-    {
-        try
-        {
-            using var stream = typeof(MainForm).Assembly.GetManifestResourceStream("GameLagDoctor.app.ico");
-            return stream is null ? null : new Icon(stream);
-        }
-        catch { return null; }
     }
 
     private static Image? LoadWhatsAppLogo()

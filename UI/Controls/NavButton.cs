@@ -2,7 +2,7 @@ using System.Drawing.Drawing2D;
 
 namespace GameLagDoctor.UI;
 
-internal enum NavGlyph { Home, Device, Diagnostics, LiveMonitor, Boost, Network, Assistant, Security }
+internal enum NavGlyph { Home, Device, Diagnostics, LiveMonitor, Boost, Profiles, Network, Assistant, Security }
 
 /// <summary>One sidebar entry: icon, label, hover tint and the pulse dot on the active page.</summary>
 internal sealed class NavButton : Control
@@ -132,6 +132,13 @@ internal static class NavIcons
                 path.AddLine(12.5f, 10.5f, 13.5f, 2.5f);
                 path.CloseFigure();
                 g.DrawPath(pen, path);
+                break;
+            case NavGlyph.Profiles:
+                using (var pad = UiGeometry.RoundedPath(new Rectangle(2, 7, 20, 10), 5)) g.DrawPath(pen, pad);
+                g.DrawLine(pen, 7f, 10f, 7f, 14f);
+                g.DrawLine(pen, 5f, 12f, 9f, 12f);
+                g.DrawEllipse(pen, 14.6f, 10.8f, 1.8f, 1.8f);
+                g.DrawEllipse(pen, 17.2f, 12.4f, 1.8f, 1.8f);
                 break;
             case NavGlyph.Network:
                 g.DrawEllipse(pen, 3.5f, 3.5f, 17f, 17f);
