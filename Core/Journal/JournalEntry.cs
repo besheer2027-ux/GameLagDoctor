@@ -7,6 +7,7 @@ public enum ChangeKind
     GpuPreference,
     PowerPlan,
     ProcessorSetting,
+    PowerSetting,
     BootEntry,
     RegistryValue,
     ServiceState,

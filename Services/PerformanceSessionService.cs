@@ -16,6 +16,7 @@ public sealed class PerformanceSessionService
     private readonly PowerPlanService powerPlan;
     private readonly ProcessPriorityService priority;
     private readonly NetworkTuningService network;
+    private readonly MaximumPerformanceService maximum;
 
     private int? targetProcessId;
     private long? targetStartedTicks;
@@ -26,12 +27,48 @@ public sealed class PerformanceSessionService
     /// <summary>The app the session was started for, for the state line.</summary>
     public string? TargetName { get; private set; }
 
-    public PerformanceSessionService(ChangeJournalService journal, PowerPlanService powerPlan, ProcessPriorityService priority, NetworkTuningService network)
+    public PerformanceSessionService(ChangeJournalService journal, PowerPlanService powerPlan, ProcessPriorityService priority, NetworkTuningService network, MaximumPerformanceService maximum)
     {
         this.journal = journal;
         this.powerPlan = powerPlan;
         this.priority = priority;
         this.network = network;
+        this.maximum = maximum;
+    }
+
+    private DateTime? deadline;
+    private bool warned;
+    private bool expiryAnnounced;
+
+    /// <summary>What the maximum-performance pass managed to apply on this machine, item by item.</summary>
+    public MaximumPerformanceReport? LastMaximumPerformance { get; private set; }
+
+    /// <summary>Time left in the session, or null when no timer was set.</summary>
+    public TimeSpan? Remaining => deadline is DateTime end ? end - DateTime.UtcNow : null;
+
+    public void SetTimer(TimeSpan? duration)
+    {
+        deadline = duration is { } span && span > TimeSpan.Zero ? DateTime.UtcNow + span : null;
+        warned = false;
+        expiryAnnounced = false;
+    }
+
+    /// <summary>True once, a few minutes before the end, so the warning is not repeated every second.</summary>
+    public bool TakeWarning()
+    {
+        if (deadline is not DateTime end || warned) return false;
+        if (end - DateTime.UtcNow > TimeSpan.FromMinutes(5)) return false;
+        warned = true;
+        return true;
+    }
+
+    /// <summary>True once, when the time is up.</summary>
+    public bool TakeExpiry()
+    {
+        if (deadline is not DateTime end || expiryAnnounced) return false;
+        if (DateTime.UtcNow < end) return false;
+        expiryAnnounced = true;
+        return true;
     }
 
     /// <summary>The process the running session belongs to, when the Live Monitor wants to follow it.</summary>
@@ -54,9 +91,10 @@ public sealed class PerformanceSessionService
 
     public void RestoreCpuSchedulingNow() => powerPlan.RestoreCpuSchedulingNow();
 
-    public IReadOnlyList<OperationMessage> Apply(ProcessInfoItem target, bool preferGpu = true)
+    public IReadOnlyList<OperationMessage> Apply(ProcessInfoItem target, bool preferGpu = true, TimeSpan? duration = null)
     {
         var messages = new List<OperationMessage>();
+        SetTimer(duration);
         targetProcessId = target.Id;
         TargetName = target.Name;
         try
@@ -72,6 +110,10 @@ public sealed class PerformanceSessionService
         catch (Exception ex) { messages.Add(new OperationMessage(nameof(S.NetworkTuningWasSkipped), ex.Message)); }
 
         if (preferGpu && priority.PreferHighPerformanceGpu(target.Path) is { } gpuMessage) messages.Add(gpuMessage);
+
+        try { LastMaximumPerformance = maximum.Apply(); }
+        catch { LastMaximumPerformance = null; }
+
         return messages;
     }
 
@@ -82,6 +124,9 @@ public sealed class PerformanceSessionService
         targetProcessId = null;
         targetStartedTicks = null;
         TargetName = null;
+        deadline = null;
+        warned = false;
+        expiryAnnounced = false;
     }
 
     /// <summary>True when the game closed on its own and the settings were put back.</summary>

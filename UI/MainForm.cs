@@ -33,6 +33,7 @@ public sealed partial class MainForm : Form
     private bool resizingPage;
 
     private readonly AppServices services = AppServices.Current;
+    private NotifyIcon? tray;
 
     private bool Dark => AppTheme.IsDark;
 
@@ -81,6 +82,7 @@ public sealed partial class MainForm : Form
         liveTimer.Tick += (_, _) =>
         {
             RefreshLiveStats();
+            try { UpdateSessionTimer(); } catch { }
             try
             {
                 if (services.Performance.CheckTargetExited())
@@ -98,6 +100,7 @@ public sealed partial class MainForm : Form
         motionTimer.Tick += (_, _) => AnimatePage();
         FormClosing += (_, _) =>
         {
+            try { if (tray is not null) { tray.Visible = false; tray.Dispose(); tray = null; } } catch { }
             liveTimer.Stop(); motionTimer.Stop(); uiTimer.Stop(); monitorTimer.Stop();
             liveTimer.Dispose(); motionTimer.Dispose(); uiTimer.Dispose(); monitorTimer.Dispose();
             try { services.Frames.Stop(); } catch { }
@@ -691,6 +694,24 @@ public sealed partial class MainForm : Form
             if (ramNumber is { IsDisposed: false }) ramNumber.Text = $"{metrics.MemoryPercent:0}%";
         }
         catch { }
+    }
+
+    /// <summary>
+    /// A tray balloon plus a sound, so the end of a session reaches him when the window is
+    /// minimised or a game is full screen. It never takes focus away from the game.
+    /// </summary>
+    private void NotifySession(string title, string body)
+    {
+        try
+        {
+            tray ??= new NotifyIcon { Icon = Icon, Visible = true, Text = "GameLagDoctor" };
+            tray.BalloonTipTitle = title;
+            tray.BalloonTipText = body;
+            tray.BalloonTipIcon = ToolTipIcon.Warning;
+            tray.ShowBalloonTip(10000);
+        }
+        catch { }
+        try { System.Media.SystemSounds.Exclamation.Play(); } catch { }
     }
 
     private void SetStatus(string message)

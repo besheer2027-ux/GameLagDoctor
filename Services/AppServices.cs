@@ -27,6 +27,7 @@ public sealed class AppServices
     public PowerPlanService PowerPlan { get; }
     public ProcessPriorityService ProcessPriority { get; }
     public NetworkTuningService Network { get; }
+    public MaximumPerformanceService MaximumPerformance { get; }
     public PerformanceSessionService Performance { get; }
     public AiAdvisorService Ai { get; }
     public DefenderService Defender { get; }
@@ -51,7 +52,8 @@ public sealed class AppServices
         PowerPlan = new PowerPlanService(Processes, Journal);
         ProcessPriority = new ProcessPriorityService(Registry, Journal);
         Network = new NetworkTuningService(Registry, PowerShell, Processes, Journal);
-        Performance = new PerformanceSessionService(Journal, PowerPlan, ProcessPriority, Network);
+        MaximumPerformance = new MaximumPerformanceService(Processes, Registry, Journal, PowerPlan);
+        Performance = new PerformanceSessionService(Journal, PowerPlan, ProcessPriority, Network, MaximumPerformance);
         Ai = new AiAdvisorService(Hardware, ProcessCatalog, Network);
         Defender = new DefenderService(Processes);
         Frames = new FrameCaptureService(Processes, Metrics);

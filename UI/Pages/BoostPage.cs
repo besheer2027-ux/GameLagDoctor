@@ -7,7 +7,9 @@ namespace GameLagDoctor.UI;
 
 public sealed partial class MainForm
 {
-    private Label? sessionStateLabel;
+    private Label? sessionStateLabel, sessionRemainingLabel;
+    private ComboBox? sessionDurationBox;
+    private CheckBox? autoStopBox;
     private Button? sessionToggle;
     private Action? sessionStateRefresh;
 
@@ -148,11 +150,72 @@ public sealed partial class MainForm
         };
 
         AddContent(session, sessionStateRow);
+
+        var timerRow = new FlowLayoutPanel { AutoSize = true, BackColor = CardColor, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 0, 0, 8) };
+        timerRow.Controls.Add(new Label { Text = S.SessionLength, AutoSize = true, ForeColor = MainText, Font = new Font("Segoe UI", 10.5f), Margin = new Padding(0, 10, 10, 0) });
+        sessionDurationBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150, Margin = new Padding(0, 6, 14, 0), Font = new Font("Segoe UI", 10.5f) };
+        sessionDurationBox.Items.AddRange(new object[] { S.NoTimer, "30 " + S.MinutesShort, "45 " + S.MinutesShort, "1 " + S.HourShort, "1.5 " + S.HourShort, "2 " + S.HourShort, "3 " + S.HourShort });
+        sessionDurationBox.SelectedIndex = 3;
+        timerRow.Controls.Add(sessionDurationBox);
+        autoStopBox = new CheckBox { Text = S.StopAutomaticallyWhenTheTimerEnds, AutoSize = true, Checked = true, ForeColor = MainText, Font = new Font("Segoe UI", 10), Margin = new Padding(0, 10, 0, 0) };
+        timerRow.Controls.Add(autoStopBox);
+        AddContent(session, timerRow);
+
+        sessionRemainingLabel = new Label
+        {
+            Text = "",
+            AutoSize = true,
+            ForeColor = SecondaryText,
+            Font = new Font("Segoe UI", 10.5f),
+            MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0),
+            Margin = new Padding(0, 0, 0, 10)
+        };
+        AddContent(session, sessionRemainingLabel);
         AddContent(session, list);
         AddContent(session, row);
         body.Controls.Add(session);
         RefreshSessionState();
         RefreshProcessList(list);
+    }
+
+    /// <summary>The length picked in the session card, or null for no timer.</summary>
+    private TimeSpan? SelectedDuration()
+    {
+        var index = sessionDurationBox?.SelectedIndex ?? 0;
+        return index switch
+        {
+            1 => TimeSpan.FromMinutes(30),
+            2 => TimeSpan.FromMinutes(45),
+            3 => TimeSpan.FromHours(1),
+            4 => TimeSpan.FromMinutes(90),
+            5 => TimeSpan.FromHours(2),
+            6 => TimeSpan.FromHours(3),
+            _ => null
+        };
+    }
+
+    private bool StopAutomatically => autoStopBox?.Checked ?? true;
+
+    /// <summary>Called once a second while the app runs: the countdown, the warning and the end of the session.</summary>
+    private void UpdateSessionTimer()
+    {
+        if (sessionRemainingLabel is { IsDisposed: false })
+        {
+            var remaining = services.Performance.Remaining;
+            sessionRemainingLabel.Text = services.Performance.IsActive
+                ? remaining is TimeSpan left
+                    ? Loc.Format(S.SessionTimeLeft, FormatClock(left < TimeSpan.Zero ? TimeSpan.Zero : left))
+                    : S.SessionNoTimer
+                : string.Empty;
+        }
+
+        if (!services.Performance.IsActive) return;
+
+        if (services.Performance.TakeWarning()) NotifySession(S.SessionEndingSoonTitle, S.SessionEndingSoonBody);
+        if (!services.Performance.TakeExpiry()) return;
+
+        NotifySession(S.SessionEndedTitle, StopAutomatically ? S.SessionEndedAutoBody : S.SessionEndedBody);
+        if (StopAutomatically) StopGameSession();
     }
 
     private void StartGameSession(ListView list)
@@ -180,10 +243,17 @@ public sealed partial class MainForm
             }
 
             services.Performance.EnableBestPerformance();
-            var results = services.Performance.Apply(target, preferGpu: true);
+            var results = services.Performance.Apply(target, preferGpu: true, SelectedDuration());
             SetStatus(Loc.Format(S.PerformanceSessionActive, target.Name));
             sessionStateRefresh?.Invoke();
-            MessageBox.Show(string.Join(Environment.NewLine, results.Select(message => message.Render())), "GameLagDoctor", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            var report = string.Join(Environment.NewLine, results.Select(message => message.Render()));
+            if (services.Performance.LastMaximumPerformance is { } maximum)
+            {
+                report += Environment.NewLine + Environment.NewLine + Loc.Format(S.MaximumPerformanceSummary, maximum.Applied.Count, maximum.Total);
+                if (maximum.Applied.Count > 0) report += Environment.NewLine + string.Join(" · ", maximum.Applied.Select(key => Loc.T(key)));
+                if (maximum.Skipped.Count > 0) report += Environment.NewLine + Loc.Format(S.MaximumPerformanceSkipped, string.Join(" · ", maximum.Skipped.Select(key => Loc.T(key))));
+            }
+            MessageBox.Show(report, "GameLagDoctor", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception ex) { Error(ex.Message); }
         sessionStateRefresh?.Invoke();
@@ -193,6 +263,7 @@ public sealed partial class MainForm
     {
         try
         {
+            services.Performance.SetTimer(null);
             services.Performance.Restore();
             SetStatus(S.PreviousPerformanceSettingsRestored);
         }

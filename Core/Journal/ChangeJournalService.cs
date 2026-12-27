@@ -20,6 +20,7 @@ public sealed class ChangeJournalService
         ChangeKind.GpuPreference,
         ChangeKind.PowerPlan,
         ChangeKind.ProcessorSetting,
+        ChangeKind.PowerSetting,
         ChangeKind.BootEntry,
         ChangeKind.RegistryValue,
         ChangeKind.ServiceState,
