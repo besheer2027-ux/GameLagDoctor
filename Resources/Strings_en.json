@@ -395,7 +395,7 @@
   "PresentMonMissing": "PresentMon.exe is not next to the app, so frame capture cannot start. Reinstall the app, or copy PresentMon.exe beside GameLagDoctor.exe.",
   "PresentMonUntrusted": "PresentMon.exe failed the signature check ({0}), so it was not started.",
   "CaptureFailed": "Capture stopped: {0}",
-  "FpsMetric": "FPS (last second)",
+  "FpsMetric": "FPS (smoothed)",
   "OnePercentLowMetric": "1% low (session)",
   "PointOnePercentLowMetric": "0.1% low (session)",
   "AverageFrameTimeMetric": "Average frame time (session)",
@@ -413,8 +413,8 @@
   "GpuUnavailable": "The GPU counter is not available on this system, so only the CPU and the frame rate are shown.",
   "DisplayRefreshLine": "Display: {0} Hz now · maximum at this resolution: {1} Hz",
   "DisplayRefreshUnknown": "The display refresh rate could not be read, so there is no reference line and no percent-of-refresh figure.",
-  "FrameTimeChartCaptionWithRefresh": "Last {0} frames in milliseconds. The dashed line is {1:0} FPS ({2:0.0} ms), the rate the display is running at.",
-  "FrameTimeChartCaptionNoRefresh": "Last {0} frames in milliseconds.",
+  "FrameTimeChartCaptionWithRefresh": "Frametimes in milliseconds over the last {0:0} seconds. The dashed line is {1:0} FPS ({2:0.0} ms), the rate the display is running at.",
+  "FrameTimeChartCaptionNoRefresh": "Frametimes in milliseconds over the last {0:0} seconds.",
   "PercentOfRefresh": "{0:0}% of {1} Hz",
   "FramesCapturedTarget": "Frames captured: {0} · {1} (PID {2})",
   "FramesCapturedAny": "Frames captured: {0} · busiest presenter: {1}",
@@ -430,5 +430,7 @@
   "MachineTopMemory": "Most memory right now: {0}",
   "MachineReading": "Reading the machine…",
   "ProcessCpuEntry": "{0} {1:0.0}%",
-  "ProcessMemoryEntry": "{0} {1}"
+  "ProcessMemoryEntry": "{0} {1}",
+  "FpsFootPercentAndRaw": "{0:0}% of {1} Hz · measured {2} over the last second",
+  "FpsFootRawOnly": "measured {0} over the last second"
 }

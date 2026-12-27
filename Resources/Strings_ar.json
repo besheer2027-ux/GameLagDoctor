@@ -413,8 +413,8 @@
   "GpuUnavailable": "عداد كرت الشاشة مش متاح على الجهاز ده، فبيتعرض المعالج وسرعة الإطارات بس.",
   "DisplayRefreshLine": "الشاشة: {0} هرتز دلوقتي · أقصى حاجة على نفس الدقة: {1} هرتز",
   "DisplayRefreshUnknown": "مقدرتش أقرا معدل تحديث الشاشة، فمفيش خط مرجعي ومفيش نسبة من معدل الشاشة.",
-  "FrameTimeChartCaptionWithRefresh": "آخر {0} إطار بالمللي ثانية. الخط المتقطع عند {1:0} إطار ({2:0.0} مللي)، وهو معدل الشاشة دلوقتي.",
-  "FrameTimeChartCaptionNoRefresh": "آخر {0} إطار بالمللي ثانية.",
+  "FrameTimeChartCaptionWithRefresh": "وقت الإطار بالملي ثانية على آخر {0:0} ثواني. الخط المتقطع عند {1:0} إطار في الثانية ({2:0.0} ملي ثانية)، وهو معدل الشاشة.",
+  "FrameTimeChartCaptionNoRefresh": "وقت الإطار بالملي ثانية على آخر {0:0} ثواني.",
   "PercentOfRefresh": "{0:0}% من {1} هرتز",
   "FramesCapturedTarget": "عدد الإطارات اللي اتسجلت: {0} · {1} (رقم العملية {2})",
   "FramesCapturedAny": "عدد الإطارات اللي اتسجلت: {0} · أكتر برنامج بيعرض: {1}",
@@ -430,5 +430,7 @@
   "MachineTopMemory": "أكتر استهلاك ذاكرة دلوقتي: {0}",
   "MachineReading": "بيقرا من الجهاز…",
   "ProcessCpuEntry": "{0} {1:0.0}%",
-  "ProcessMemoryEntry": "{0} {1}"
+  "ProcessMemoryEntry": "{0} {1}",
+  "FpsFootPercentAndRaw": "{0:0}% من {1} هرتز · المقاس {2} على آخر ثانية",
+  "FpsFootRawOnly": "المقاس {0} على آخر ثانية"
 }

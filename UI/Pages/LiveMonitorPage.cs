@@ -13,6 +13,7 @@ public sealed partial class MainForm
     private Label? machineCaptureLabel, machineCpuLabel, machineMemoryLabel;
     private FrametimeChart? frametimeChart;
     private Action? liveMonitorRefresh;
+    private bool? lastCaptureState;
 
     private void BuildLiveMonitor(FlowLayoutPanel body)
     {
@@ -214,8 +215,8 @@ public sealed partial class MainForm
         if (chartCaption is not null)
         {
             chartCaption.Text = display.CurrentHz is int captionRate && display.FrameBudgetMs is double budget
-                ? Loc.Format(S.FrameTimeChartCaptionWithRefresh, 240, captionRate, budget)
-                : Loc.Format(S.FrameTimeChartCaptionNoRefresh, 240);
+                ? Loc.Format(S.FrameTimeChartCaptionWithRefresh, 4.0, captionRate, budget)
+                : Loc.Format(S.FrameTimeChartCaptionNoRefresh, 4.0);
         }
 
         var snapshot = services.Frames.Snapshot();
@@ -226,15 +227,16 @@ public sealed partial class MainForm
             : S.CaptureStateOff;
         captureStateLabel.ForeColor = capturing ? SessionOnColor : SecondaryText;
         captureToggle.Text = capturing ? S.StopCapture : S.StartCapture;
-        if (captureToggle is PillButton pill)
+        if (captureToggle is PillButton pill && lastCaptureState != capturing)
         {
             pill.Primary = capturing;
             pill.FillTop = capturing ? ControlPaint.Light(SessionOnColor, 0.16f) : (Dark ? Color.FromArgb(38, 52, 73) : Color.FromArgb(234, 240, 248));
             pill.FillBottom = capturing ? SessionOnColor : (Dark ? Color.FromArgb(38, 52, 73) : Color.FromArgb(234, 240, 248));
             pill.TextColor = capturing ? Color.White : MainText;
             pill.OutlineColor = capturing ? Color.Transparent : (Dark ? Color.FromArgb(46, 62, 86) : Color.FromArgb(214, 224, 238));
+            lastCaptureState = capturing;
+            captureToggle.Invalidate();
         }
-        captureToggle.Invalidate();
 
         RefreshMachineNow(snapshot);
         if (captureStatusLabel is not null) captureStatusLabel.Text = DescribeStatus(snapshot);
@@ -248,16 +250,23 @@ public sealed partial class MainForm
         }
 
         var frames = snapshot.Frames;
-        if (fpsValue is not null) fpsValue.Text = frames.HasFrames ? Loc.Format(S.FpsValue, frames.Fps) : S.NoReadingYet;
+        // The headline is the short average; the foot line carries the raw last-second figure so
+        // the smoothed number is never the only number on screen.
+        if (fpsValue is not null) fpsValue.Text = frames.HasFrames ? Loc.Format(S.FpsValue, frames.SmoothedFps) : S.NoReadingYet;
         if (fpsFoot is not null)
-            fpsFoot.Text = frames.HasFrames && display.CurrentHz is int refreshRate
-                ? Loc.Format(S.PercentOfRefresh, 100.0 * frames.Fps / refreshRate, refreshRate)
-                : string.Empty;
+        {
+            var raw = Loc.Format(S.FpsValue, frames.Fps);
+            fpsFoot.Text = !frames.HasFrames
+                ? string.Empty
+                : display.CurrentHz is int refreshRate
+                    ? Loc.Format(S.FpsFootPercentAndRaw, 100.0 * frames.SmoothedFps / refreshRate, refreshRate, raw)
+                    : Loc.Format(S.FpsFootRawOnly, raw);
+        }
         if (onePercentValue is not null) onePercentValue.Text = frames.HasFrames ? Loc.Format(S.FpsValue, frames.OnePercentLowFps) : S.NoReadingYet;
         if (pointOnePercentValue is not null) pointOnePercentValue.Text = frames.HasFrames ? Loc.Format(S.FpsValue, frames.PointOnePercentLowFps) : S.NoReadingYet;
         if (averageValue is not null) averageValue.Text = frames.HasFrames ? Loc.Format(S.MillisecondsValue, frames.AverageFrameTimeMs) : S.NoReadingYet;
 
-        frametimeChart?.SetSamples(snapshot.RecentFrameTimes);
+        frametimeChart?.SetSamples(snapshot.RecentFrames);
 
         if (bottleneckValue is not null) bottleneckValue.Text = DescribeBottleneck(snapshot.Bottleneck);
         if (gpuNoteLabel is not null) gpuNoteLabel.Visible = snapshot.GpuPercent is null;

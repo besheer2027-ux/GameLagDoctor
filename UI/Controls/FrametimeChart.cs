@@ -1,15 +1,35 @@
+using System.Diagnostics;
 using System.Drawing.Drawing2D;
+using GameLagDoctor.Models;
 
 namespace GameLagDoctor.UI;
 
 /// <summary>
-/// Frametimes as a line, with a reference line at 16.7 ms (60 FPS) so a spike is readable
-/// at a glance. It only draws what it is handed; the capture runs on its own thread.
+/// Frametimes as a line against time, with a dashed reference line at the display's frame
+/// budget so a spike is readable at a glance.
+///
+/// PresentMon delivers its CSV in buffer-sized bursts, so frames reach us in clumps rather
+/// than one at a time. Drawing by sample index would make the whole curve jump sideways on
+/// every burst. Instead each frame is placed by its own timestamp on PresentMon's clock, and
+/// the right-hand edge of the window eases toward the newest frame at paint rate, so the line
+/// slides continuously. It draws only what it is handed; nothing is interpolated into the line.
 /// </summary>
 internal sealed class FrametimeChart : Control
 {
-    private readonly List<double> samples = new();
+    /// <summary>How much history is on screen.</summary>
+    private const double WindowMs = 4000;
+
+    /// <summary>Time constant of the edge easing. Slightly longer than a PresentMon burst, so the line never stops moving.</summary>
+    private const double EdgeEaseMs = 400;
+
+    private readonly List<FramePoint> samples = new();
     private readonly Font labelFont = new("Segoe UI", 8.5f);
+    private readonly Stopwatch clock = Stopwatch.StartNew();
+
+    private double renderEdgeMs;
+    private double lastPaintMs;
+    private double ceiling = 33.3;
+
     public Color Accent = Color.FromArgb(74, 155, 255);
     public Color GridColor = Color.FromArgb(30, 43, 63);
     public Color ReferenceColor = Color.FromArgb(120, 200, 170, 90);
@@ -23,10 +43,10 @@ internal sealed class FrametimeChart : Control
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
     }
 
-    public void SetSamples(IReadOnlyList<double> values)
+    public void SetSamples(IReadOnlyList<FramePoint> values)
     {
         samples.Clear();
-        for (var index = 0; index < values.Count; index++) samples.Add(values[index]);
+        samples.AddRange(values);
         Invalidate();
     }
 
@@ -37,8 +57,13 @@ internal sealed class FrametimeChart : Control
         using (var background = new SolidBrush(Parent?.BackColor ?? Color.Transparent)) g.FillRectangle(background, ClientRectangle);
 
         var plot = new Rectangle(2, 14, Math.Max(1, Width - 8), Math.Max(1, Height - 24));
-        var ceiling = 33.3;
-        foreach (var value in samples) ceiling = Math.Max(ceiling, value);
+
+        // The vertical scale only changes when the data really moves, so the curve does not
+        // rescale on every paint.
+        var needed = 33.3;
+        foreach (var sample in samples) needed = Math.Max(needed, sample.FrameTimeMs);
+        if (needed > ceiling) ceiling = needed * 1.08;
+        else if (needed < ceiling * 0.7) ceiling = Math.Max(33.3, needed * 1.15);
 
         using (var grid = new Pen(GridColor))
             for (var index = 1; index < 4; index++)
@@ -57,18 +82,39 @@ internal sealed class FrametimeChart : Control
                     g.DrawString(ReferenceLabel, labelFont, labelBrush, plot.Left + 2, Math.Max(1f, referenceY - 13f));
         }
 
-        if (samples.Count < 2) return;
-
-        using var pen = new Pen(Accent, 1.6f) { LineJoin = LineJoin.Round };
-        PointF? previous = null;
-        for (var index = 0; index < samples.Count; index++)
+        if (samples.Count < 2)
         {
-            var x = plot.Left + (float)plot.Width * index / Math.Max(1, samples.Count - 1);
-            var y = plot.Bottom - (float)plot.Height * (float)Math.Min(1.0, samples[index] / ceiling);
-            var point = new PointF(x, y);
-            if (previous.HasValue) g.DrawLine(pen, previous.Value, point);
-            previous = point;
+            using var emptyBrush = new SolidBrush(Accent);
+            g.DrawString(ceiling.ToString("0") + " ms", labelFont, emptyBrush, plot.Right - 42, 1f);
+            return;
         }
+
+        var nowMs = clock.Elapsed.TotalMilliseconds;
+        var delta = lastPaintMs == 0 ? 16 : Math.Min(250, nowMs - lastPaintMs);
+        lastPaintMs = nowMs;
+
+        var newest = samples[^1].TimeMs;
+        if (renderEdgeMs <= 0 || newest < renderEdgeMs - 1) renderEdgeMs = newest;
+        else if (newest > renderEdgeMs) renderEdgeMs += (newest - renderEdgeMs) * (1 - Math.Exp(-delta / EdgeEaseMs));
+
+        var scale = (double)plot.Width / WindowMs;
+        var previousState = g.Save();
+        g.SetClip(plot);
+        using (var pen = new Pen(Accent, 1.6f) { LineJoin = LineJoin.Round })
+        {
+            PointF? previous = null;
+            foreach (var sample in samples)
+            {
+                var age = renderEdgeMs - sample.TimeMs;
+                if (age > WindowMs) { previous = null; continue; }
+                var x = (float)(plot.Right - age * scale);
+                var y = plot.Bottom - (float)plot.Height * (float)Math.Min(1.0, sample.FrameTimeMs / ceiling);
+                var point = new PointF(x, y);
+                if (previous.HasValue) g.DrawLine(pen, previous.Value, point);
+                previous = point;
+            }
+        }
+        g.Restore(previousState);
 
         using var scaleBrush = new SolidBrush(Accent);
         g.DrawString(ceiling.ToString("0") + " ms", labelFont, scaleBrush, plot.Right - 42, 1f);

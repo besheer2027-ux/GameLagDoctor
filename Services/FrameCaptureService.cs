@@ -22,12 +22,15 @@ public sealed class FrameCaptureService : IDisposable
     /// <summary>Distinct session name so a stale capture from a crash can be stopped, and so we never fight another tool's session.</summary>
     private const string SessionName = "GameLagDoctor";
 
-    private const int ChartPoints = 240;
+    private const int ChartPoints = 960;
     private const double LiveWindowMs = 1000;
     private static readonly TimeSpan PercentileInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan GpuInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan AttachTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan NoFramesWarning = TimeSpan.FromSeconds(4);
+
+    /// <summary>Time constant of the short average on the headline rate.</summary>
+    private const double SmoothingMs = 250;
 
     private readonly object gate = new();
     private readonly IProcessRunner runner;
@@ -52,6 +55,8 @@ public sealed class FrameCaptureService : IDisposable
     private FrameStats cachedStats = FrameStats.Empty;
     private DateTime statsComputedAt = DateTime.MinValue;
     private double sessionOnePercentFps, sessionPointOnePercentFps, sessionAverageMs, sessionWorstMs;
+    private double smoothedFps;
+    private DateTime smoothedAt = DateTime.MinValue;
     private double? cachedGpu;
     private DateTime gpuSampledAt = DateTime.MinValue;
 
@@ -141,6 +146,8 @@ public sealed class FrameCaptureService : IDisposable
                 cachedStats = FrameStats.Empty;
                 statsComputedAt = DateTime.MinValue;
                 sessionOnePercentFps = sessionPointOnePercentFps = sessionAverageMs = sessionWorstMs = 0;
+                smoothedFps = 0;
+                smoothedAt = DateTime.MinValue;
                 headerRead = false;
                 applicationColumn = processColumn = frameTimeColumn = -1;
             }
@@ -203,7 +210,7 @@ public sealed class FrameCaptureService : IDisposable
         int localTarget;
         bool localTargeted;
         DateTime localStartedAt;
-        List<double> recent;
+        List<FramePoint> recent;
 
         lock (gate)
         {
@@ -228,8 +235,8 @@ public sealed class FrameCaptureService : IDisposable
             localTargeted = targeted;
             localStartedAt = startedAt;
             recent = application is not null && samplesByApp.TryGetValue(application, out var samples)
-                ? samples.Recent.ToList()
-                : new List<double>();
+                ? samples.Chart.ToList()
+                : new List<FramePoint>();
         }
 
         var cpu = 0.0;
@@ -248,7 +255,7 @@ public sealed class FrameCaptureService : IDisposable
             GpuPercent = gpuPercent,
             CpuPercent = cpu,
             Bottleneck = bottleneck,
-            RecentFrameTimes = recent,
+            RecentFrames = recent,
             TargetProcessId = localTarget,
             Targeted = localTargeted,
             StartedAt = localStartedAt
@@ -311,10 +318,25 @@ public sealed class FrameCaptureService : IDisposable
                 statsComputedAt = DateTime.UtcNow;
             }
 
+            // A short exponential average on the live rate so the digit settles instead of
+            // twitching, about a quarter of a second: fast enough that a stall is still visible
+            // within a second, and the raw last-second rate is shown beside it.
+            var smoothingMs = smoothedAt == DateTime.MinValue ? 0 : (DateTime.UtcNow - smoothedAt).TotalMilliseconds;
+            if (smoothedAt == DateTime.MinValue || smoothingMs <= 0 || smoothingMs > 2000)
+            {
+                smoothedFps = liveFps;
+            }
+            else
+            {
+                smoothedFps += (liveFps - smoothedFps) * (1 - Math.Exp(-smoothingMs / SmoothingMs));
+            }
+            smoothedAt = DateTime.UtcNow;
+
             cachedStats = new FrameStats(
                 samples.All.Count,
                 windowCount,
                 liveFps,
+                smoothedFps,
                 sessionOnePercentFps,
                 sessionPointOnePercentFps,
                 sessionAverageMs,
@@ -363,8 +385,8 @@ public sealed class FrameCaptureService : IDisposable
             samples.ElapsedMs += frameTimeMs;
             samples.All.Add(frameTimeMs);
             samples.Window.Add(new FrameTick(samples.ElapsedMs, frameTimeMs));
-            samples.Recent.Enqueue(frameTimeMs);
-            while (samples.Recent.Count > ChartPoints) samples.Recent.Dequeue();
+            samples.Chart.Enqueue(new FramePoint(samples.ElapsedMs, frameTimeMs));
+            while (samples.Chart.Count > ChartPoints) samples.Chart.Dequeue();
             samples.Count++;
             samples.LastFrameAt = DateTime.UtcNow;
             if (state is CaptureState.Starting or CaptureState.WaitingForFrames)
@@ -439,7 +461,7 @@ public sealed class FrameCaptureService : IDisposable
     {
         public List<double> All { get; } = new();
         public List<FrameTick> Window { get; } = new();
-        public Queue<double> Recent { get; } = new();
+        public Queue<FramePoint> Chart { get; } = new();
         public int Count { get; set; }
         public double ElapsedMs { get; set; }
         public DateTime LastFrameAt { get; set; }

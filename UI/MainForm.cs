@@ -26,7 +26,7 @@ public sealed partial class MainForm : Form
     private readonly System.Windows.Forms.Timer motionTimer = new() { Interval = 16 };
     private int motionFrame;
     private readonly System.Windows.Forms.Timer uiTimer = new() { Interval = 60 };
-    private readonly System.Windows.Forms.Timer monitorTimer = new() { Interval = 85 };
+    private readonly System.Windows.Forms.Timer monitorTimer = new() { Interval = 33 };
     private float uiPhase;
     private readonly List<NavButton> navButtons = new();
     private readonly Dictionary<string, Control> pageCache = new();

@@ -439,4 +439,6 @@ public static class S
     public static string MachineReading => Loc.T("MachineReading");
     public static string ProcessCpuEntry => Loc.T("ProcessCpuEntry");
     public static string ProcessMemoryEntry => Loc.T("ProcessMemoryEntry");
+    public static string FpsFootPercentAndRaw => Loc.T("FpsFootPercentAndRaw");
+    public static string FpsFootRawOnly => Loc.T("FpsFootRawOnly");
 }
