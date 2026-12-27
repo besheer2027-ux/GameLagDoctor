@@ -73,8 +73,11 @@ public sealed class FrameCaptureService : IDisposable
     private string? lastErrorLine;
     private DateTime startedAt = DateTime.MinValue;
     private DateTime lastLineAt = DateTime.MinValue;
+    private int captureGeneration;
     private Process? targetProcess;
     private double? gameCpuPercent;
+    private double? busiestThreadPercent;
+    private readonly Dictionary<int, TimeSpan> threadTimes = new();
     private TimeSpan gameCpuLast;
     private DateTime gameCpuAt = DateTime.MinValue;
     private double lastFrameArrivalMs;
@@ -197,6 +200,7 @@ public sealed class FrameCaptureService : IDisposable
                 headerRead = false;
                 applicationColumn = processColumn = frameTimeColumn = -1;
                 lastLineAt = DateTime.UtcNow;
+                captureGeneration++;
                 lastFrameArrivalMs = 0;
                 gameCpuPercent = null;
                 gameCpuLast = TimeSpan.Zero;
@@ -240,6 +244,8 @@ public sealed class FrameCaptureService : IDisposable
             smoothedFps = 0;
             smoothedAt = DateTime.MinValue;
             gameCpuPercent = null;
+            busiestThreadPercent = null;
+            threadTimes.Clear();
             gameCpuAt = DateTime.MinValue;
             lastLineAt = DateTime.MinValue;
             headerRead = false;
@@ -262,10 +268,15 @@ public sealed class FrameCaptureService : IDisposable
 
         // A killed capture can leave its real-time ETW session behind. Stopping it can take a
         // couple of seconds, so it runs off the UI thread: the button must not freeze the window.
+        int generation;
+        lock (gate) generation = captureGeneration;
         try
         {
             var stopping = new Thread(() =>
             {
+                // A new capture may have started while this thread waited; stopping the ETW
+                // session then would kill the capture the user just asked for.
+                lock (gate) { if (captureGeneration != generation) return; }
                 try { runner.Capture("logman.exe", "stop " + SessionName + " -ets", 4000); } catch { }
                 try { if (Directory.Exists(CaptureFolder)) Directory.Delete(CaptureFolder, true); } catch { }
             }) { IsBackground = true, Name = "GameLagDoctor capture cleanup" };
@@ -339,7 +350,7 @@ public sealed class FrameCaptureService : IDisposable
         var gameCpu = ReadGameCpu();
         var gpuPercent = ReadGpu(localTargeted && localTarget > 0 ? localTarget : null);
         var hasFreshData = sinceLastFrame >= 0 && sinceLastFrame < StallAfterMs;
-        var bottleneck = BottleneckAnalyzer.Assess(frames, gpuPercent, gameCpu, cpu, hasFreshData);
+        var bottleneck = BottleneckAnalyzer.Assess(frames, gpuPercent, gameCpu, busiestThreadPercent, cpu, hasFreshData);
 
         return new LiveMonitorSnapshot
         {
@@ -352,6 +363,7 @@ public sealed class FrameCaptureService : IDisposable
             GpuPercent = gpuPercent,
             CpuPercent = cpu,
             GameCpuPercent = gameCpu,
+            BusiestThreadPercent = busiestThreadPercent,
             SecondsSinceLastFrame = sinceLastFrame < 0 ? double.MaxValue : sinceLastFrame / 1000.0,
             Bottleneck = bottleneck,
             RecentFrames = recent,
@@ -377,6 +389,37 @@ public sealed class FrameCaptureService : IDisposable
             if (process.HasExited) { gameCpuPercent = null; return null; }
             var total = process.TotalProcessorTime;
             var now = DateTime.UtcNow;
+
+            // The busiest single thread against one core: a game bound by its main thread reads
+            // ~100% on that thread even when the machine as a whole is at 20%.
+            try
+            {
+                var busiest = 0.0;
+                var seen = new HashSet<int>();
+                foreach (ProcessThread thread in process.Threads)
+                {
+                    try
+                    {
+                        var time = thread.TotalProcessorTime;
+                        seen.Add(thread.Id);
+                        if (gameCpuAt != DateTime.MinValue && threadTimes.TryGetValue(thread.Id, out var before))
+                        {
+                            var elapsed = (now - gameCpuAt).TotalMilliseconds;
+                            if (elapsed > 0)
+                            {
+                                var share = Math.Clamp(100.0 * (time - before).TotalMilliseconds / elapsed, 0, 100);
+                                if (share > busiest) busiest = share;
+                            }
+                        }
+                        threadTimes[thread.Id] = time;
+                    }
+                    catch { }
+                    finally { thread.Dispose(); }
+                }
+                foreach (var gone in threadTimes.Keys.Where(id => !seen.Contains(id)).ToList()) threadTimes.Remove(gone);
+                if (gameCpuAt != DateTime.MinValue) busiestThreadPercent = busiest;
+            }
+            catch { }
             if (gameCpuAt != DateTime.MinValue && gameCpuLast != TimeSpan.Zero)
             {
                 var elapsedMs = (now - gameCpuAt).TotalMilliseconds;
@@ -465,14 +508,35 @@ public sealed class FrameCaptureService : IDisposable
             // game is presenting perfectly well. Whether data is still arriving is a separate
             // question, answered below and shown on the page as "waiting".
             var newest = samples.Window.Count > 0 ? samples.Window[^1].TimeMs : 0;
-            while (samples.Window.Count > 0 && newest - samples.Window[0].TimeMs > LiveWindowMs)
+            var sinceArrivalCheck = samples.LastFrameAt == DateTime.MinValue
+                ? double.MaxValue
+                : (DateTime.UtcNow - samples.LastFrameAt).TotalMilliseconds;
+
+            // A window whose newest frame is seconds old is not a window any more (the page was
+            // hidden, or the feed died): drop it whole rather than trimming it one entry at a
+            // time. Otherwise the dead prefix is only advanced past, and the list is compacted
+            // when that prefix is worth compacting - never one RemoveAt per frame.
+            if (sinceArrivalCheck > 5000)
             {
-                samples.Window.RemoveAt(0);
+                samples.Window.Clear();
+                samples.WindowStart = 0;
+            }
+            else
+            {
+                while (samples.WindowStart < samples.Window.Count && newest - samples.Window[samples.WindowStart].TimeMs > LiveWindowMs)
+                {
+                    samples.WindowStart++;
+                }
+                if (samples.WindowStart > samples.Window.Count / 2)
+                {
+                    samples.Window.RemoveRange(0, samples.WindowStart);
+                    samples.WindowStart = 0;
+                }
             }
 
-            var windowCount = samples.Window.Count;
+            var windowCount = Math.Max(0, samples.Window.Count - samples.WindowStart);
             var windowMs = 0.0;
-            foreach (var item in samples.Window) windowMs += item.FrameTimeMs;
+            for (var index = samples.WindowStart; index < samples.Window.Count; index++) windowMs += samples.Window[index].FrameTimeMs;
             var liveFps = windowMs > 0 ? windowCount * 1000.0 / windowMs : 0.0;
 
             if (DateTime.UtcNow - statsComputedAt >= PercentileInterval)
@@ -492,9 +556,7 @@ public sealed class FrameCaptureService : IDisposable
             // A short exponential average on the live rate so the digit settles instead of
             // twitching, about a quarter of a second: fast enough that a stall is still visible
             // within a second, and the raw last-second rate is shown beside it.
-            var sinceArrivalMs = samples.LastFrameAt == DateTime.MinValue
-                ? double.MaxValue
-                : (DateTime.UtcNow - samples.LastFrameAt).TotalMilliseconds;
+            var sinceArrivalMs = sinceArrivalCheck;
             var smoothingMs = smoothedAt == DateTime.MinValue ? 0 : (DateTime.UtcNow - smoothedAt).TotalMilliseconds;
             if (smoothedAt == DateTime.MinValue || smoothingMs <= 0 || smoothingMs > 2000)
             {
@@ -591,6 +653,14 @@ public sealed class FrameCaptureService : IDisposable
             {
                 state = CaptureState.Capturing;
                 statusKey = null;
+            }
+            // A gap warning is about the gap that has just ended: clear it the moment data
+            // arrives, or one alt-tab would leave "nothing written for 7.4 s" on screen for the
+            // rest of the capture.
+            else if (statusKey == nameof(S.CaptureSilent))
+            {
+                statusKey = null;
+                statusArgs = Array.Empty<object?>();
             }
         }
     }
@@ -702,6 +772,7 @@ public sealed class FrameCaptureService : IDisposable
         public double Sum { get; set; }
         public double Worst { get; set; }
         public List<FrameTick> Window { get; } = new();
+        public int WindowStart { get; set; }
         public Queue<FramePoint> Chart { get; } = new();
         public int Count { get; set; }
         public double ElapsedMs { get; set; }

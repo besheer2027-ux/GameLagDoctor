@@ -116,8 +116,15 @@ public sealed partial class MainForm : Form
         SuspendLayout();
         // The old page tree is disposed rather than orphaned: clearing the caches without
         // disposing leaked a full set of pages (and their fonts and handles) on every rebuild.
-        foreach (Control control in Controls) control.Dispose();
-        Controls.Clear();
+        // Disposing a control removes it from its parent's collection, so enumerating that
+        // collection while disposing throws on the next step - which broke every language and
+        // theme switch. Take them off the collection first, then dispose.
+        while (Controls.Count > 0)
+        {
+            var child = Controls[0];
+            Controls.RemoveAt(0);
+            try { child.Dispose(); } catch { }
+        }
         navButtons.Clear();
         foreach (var page in pageCache.Values) { try { page.Dispose(); } catch { } }
         pageCache.Clear();

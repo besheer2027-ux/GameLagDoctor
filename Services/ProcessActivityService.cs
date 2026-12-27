@@ -25,6 +25,14 @@ public sealed class ProcessActivityService : IDisposable
     private int sampling;
     private volatile bool running;
 
+    /// <summary>
+    /// The last process the user brought to the front that is not this app and not a desktop
+    /// component. Clicking Start inside our own window makes the foreground window ours, so the
+    /// target has to be remembered from a moment when it was not.
+    /// </summary>
+    public int? LastForegroundProcessId { get; private set; }
+    public string? LastForegroundName { get; private set; }
+
     public MachineActivity Current
     {
         get { lock (gate) return current; }
@@ -61,6 +69,7 @@ public sealed class ProcessActivityService : IDisposable
     private void Sample()
     {
         if (!running) return;
+        RememberForeground();
         if (Interlocked.Exchange(ref sampling, 1) == 1) return;
         try
         {
@@ -129,6 +138,34 @@ public sealed class ProcessActivityService : IDisposable
             Volatile.Write(ref sampling, 0);
         }
     }
+
+    /// <summary>
+    /// The last process the user brought to the front that is neither this app nor a desktop
+    /// component. Clicking Start inside our own window makes the foreground window ours, so the
+    /// capture target has to be remembered from a moment when it was not.
+    /// </summary>
+    private void RememberForeground()
+    {
+        try
+        {
+            var handle = Infrastructure.NativeMethods.GetForegroundWindow();
+            if (handle == IntPtr.Zero) return;
+            Infrastructure.NativeMethods.GetWindowThreadProcessId(handle, out var processId);
+            if (processId == 0 || processId == Environment.ProcessId) return;
+            using var process = Process.GetProcessById((int)processId);
+            var name = process.ProcessName;
+            if (DesktopNames.Contains(name)) return;
+            LastForegroundProcessId = (int)processId;
+            LastForegroundName = name + ".exe";
+        }
+        catch { }
+    }
+
+    private static readonly HashSet<string> DesktopNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "dwm", "explorer", "csrss", "winlogon", "SearchHost", "StartMenuExperienceHost",
+        "ShellExperienceHost", "LockApp", "TextInputHost", "GameLagDoctor"
+    };
 
     public void Dispose() => Stop();
 }

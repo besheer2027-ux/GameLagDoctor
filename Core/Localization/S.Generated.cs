@@ -507,4 +507,8 @@ public static class S
     public static string MaxPerfGameDvr => Loc.T("MaxPerfGameDvr");
     public static string MaxPerfGameBarCapture => Loc.T("MaxPerfGameBarCapture");
     public static string MaxPerfPrioritySeparation => Loc.T("MaxPerfPrioritySeparation");
+    public static string CpuShareText => Loc.T("CpuShareText");
+    public static string CpuNotMeasured => Loc.T("CpuNotMeasured");
+    public static string BusiestThreadText => Loc.T("BusiestThreadText");
+    public static string LatencyStoppedAge => Loc.T("LatencyStoppedAge");
 }

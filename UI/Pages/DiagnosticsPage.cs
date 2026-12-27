@@ -207,7 +207,7 @@ public sealed partial class MainForm
         {
             latencyAliveLabel.Text = measuring || snapshot.Probe.Error is not null
                 ? DescribeProbeLine(snapshot)
-                : string.Empty;
+                : snapshot.Delay.HasSamples ? DescribeStoppedLine(snapshot) : string.Empty;
         }
 
         if (latencyDpcLabel is not null)
@@ -239,6 +239,13 @@ public sealed partial class MainForm
             LatencyVerdictKind.Quiet => Loc.Format(S.LatencyVerdictQuiet, delay.MaxMs, delay.WindowSeconds, share),
             _ => S.LatencyNotEnoughYet
         };
+    }
+
+    /// <summary>After Stop the numbers stay on screen, so they say how old they are.</summary>
+    private static string DescribeStoppedLine(LatencySnapshot snapshot)
+    {
+        var age = snapshot.StoppedAt == DateTime.MinValue ? 0 : (DateTime.UtcNow - snapshot.StoppedAt).TotalSeconds;
+        return Loc.Format(S.LatencyStoppedAge, snapshot.Delay.Samples, age);
     }
 
     /// <summary>Probe thread state, samples collected and whether the counters were read - the "is it alive" line.</summary>

@@ -36,6 +36,7 @@ public sealed class LiveMonitorSnapshot
     public double? GpuPercent { get; init; }
     public double CpuPercent { get; init; }
     public double? GameCpuPercent { get; init; }
+    public double? BusiestThreadPercent { get; init; }
     public double SecondsSinceLastFrame { get; init; } = double.MaxValue;
     public BottleneckAssessment Bottleneck { get; init; } = BottleneckAssessment.Unknown;
     public IReadOnlyList<FramePoint> RecentFrames { get; init; } = Array.Empty<FramePoint>();
@@ -55,9 +56,10 @@ public sealed record BottleneckAssessment(
     BottleneckKind Kind,
     double? GpuPercent,
     double? GameCpuPercent,
+    double? BusiestThreadPercent,
     double MachineCpuPercent,
     double CoresUsed,
     double Fps)
 {
-    public static readonly BottleneckAssessment Unknown = new(BottleneckKind.Unknown, null, null, 0, 0, 0);
+    public static readonly BottleneckAssessment Unknown = new(BottleneckKind.Unknown, null, null, null, 0, 0, 0);
 }

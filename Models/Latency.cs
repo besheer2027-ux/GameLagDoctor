@@ -64,7 +64,8 @@ public sealed record LatencySnapshot(
     ProbeState Probe,
     LatencyVerdictKind Verdict,
     bool Measuring,
-    DateTime StartedAt)
+    DateTime StartedAt,
+    DateTime StoppedAt)
 {
-    public static readonly LatencySnapshot Idle = new(DpcReading.Unavailable, SchedulingDelay.Empty, ProbeState.Stopped, LatencyVerdictKind.Unknown, false, DateTime.MinValue);
+    public static readonly LatencySnapshot Idle = new(DpcReading.Unavailable, SchedulingDelay.Empty, ProbeState.Stopped, LatencyVerdictKind.Unknown, false, DateTime.MinValue, DateTime.MinValue);
 }

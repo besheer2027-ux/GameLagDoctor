@@ -58,10 +58,16 @@ internal sealed class FrametimeChart : Control
 
         var plot = new Rectangle(2, 14, Math.Max(1, Width - 8), Math.Max(1, Height - 24));
 
-        // The vertical scale only changes when the data really moves, so the curve does not
-        // rescale on every paint.
+        // The scale is taken from the points that are actually inside the window, not from every
+        // sample ever collected: a spike that has already scrolled off screen must not keep
+        // squashing the curve that is still visible.
+        var newestForScale = samples.Count > 0 ? samples[^1].TimeMs : 0;
         var needed = 33.3;
-        foreach (var sample in samples) needed = Math.Max(needed, sample.FrameTimeMs);
+        foreach (var sample in samples)
+        {
+            if (newestForScale - sample.TimeMs > WindowMs) continue;
+            needed = Math.Max(needed, sample.FrameTimeMs);
+        }
         if (needed > ceiling) ceiling = needed * 1.08;
         else if (needed < ceiling * 0.7) ceiling = Math.Max(33.3, needed * 1.15);
 

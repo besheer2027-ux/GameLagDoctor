@@ -201,8 +201,11 @@ public sealed partial class MainForm
         }
         else
         {
-            var target = services.Performance.IsActive ? services.Performance.TargetProcessId : null;
-            var targetName = services.Performance.IsActive ? services.Performance.TargetName : null;
+            // With no session, follow the last app he actually brought to the front: clicking
+            // Start here makes this window the foreground one, so asking Windows now would only
+            // ever answer "GameLagDoctor".
+            var target = services.Performance.IsActive ? services.Performance.TargetProcessId : services.Machine.LastForegroundProcessId;
+            var targetName = services.Performance.IsActive ? services.Performance.TargetName : services.Machine.LastForegroundName;
             if (!services.Frames.Start(target, targetName, out var errorKey, out var errorArgs))
                 services.Frames.ReportStartFailure(errorKey ?? nameof(S.CaptureFailed), errorArgs);
         }
@@ -269,15 +272,18 @@ public sealed partial class MainForm
         var waiting = capturing && snapshot.SecondsSinceLastFrame > 1.5;
         // The headline is the short average; the foot line carries the raw last-second figure so
         // the smoothed number is never the only number on screen.
-        if (fpsValue is not null) fpsValue.Text = hasData ? Loc.Format(S.FpsValue, frames.SmoothedFps) : S.NoReadingYet;
+        // A stalled feed dashes the headline rather than leaving a frozen number that still
+        // claims to be a measurement.
+        if (fpsValue is not null) fpsValue.Text = hasData && !waiting ? Loc.Format(S.FpsValue, frames.SmoothedFps) : S.NoReadingYet;
         if (fpsFoot is not null)
         {
             var raw = Loc.Format(S.FpsValue, frames.Fps);
-            fpsFoot.Text = !hasData
+            var appPrefix = snapshot.Application is string capturedApp ? capturedApp + " · " : string.Empty;
+            fpsFoot.Text = appPrefix + (!hasData
                 ? (waiting ? S.WaitingForData : string.Empty)
                 : display.CurrentHz is int refreshRate
                     ? Loc.Format(S.FpsFootPercentAndRaw, 100.0 * frames.SmoothedFps / refreshRate, refreshRate, raw)
-                    : Loc.Format(S.FpsFootRawOnly, raw);
+                    : Loc.Format(S.FpsFootRawOnly, raw));
         }
         if (onePercentValue is not null) onePercentValue.Text = hasData ? Loc.Format(S.FpsValue, frames.OnePercentLowFps) : S.NoReadingYet;
         if (pointOnePercentValue is not null) pointOnePercentValue.Text = hasData ? Loc.Format(S.FpsValue, frames.PointOnePercentLowFps) : S.NoReadingYet;
@@ -291,7 +297,9 @@ public sealed partial class MainForm
         {
             var assessment = snapshot.Bottleneck;
             bottleneckContext.Text = snapshot.IsCapturing
-                ? Loc.Format(S.BottleneckContext, assessment.MachineCpuPercent, assessment.GameCpuPercent ?? 0, assessment.CoresUsed, Environment.ProcessorCount)
+                ? Loc.Format(S.BottleneckContext, assessment.MachineCpuPercent, CpuText(assessment),
+                    assessment.BusiestThreadPercent is double thread ? Loc.Format(S.BusiestThreadText, thread) : S.CpuNotMeasured,
+                    Environment.ProcessorCount)
                 : string.Empty;
         }
         if (gpuNoteLabel is not null) gpuNoteLabel.Visible = snapshot.GpuPercent is null;
@@ -357,12 +365,17 @@ public sealed partial class MainForm
         };
     }
 
+    /// <summary>The process's CPU as text, or "not measured" - never a zero standing in for unknown.</summary>
+    private static string CpuText(BottleneckAssessment assessment) => assessment.GameCpuPercent is double game
+        ? Loc.Format(S.CpuShareText, game, assessment.CoresUsed)
+        : S.CpuNotMeasured;
+
     private static string DescribeBottleneck(BottleneckAssessment assessment) => assessment.Kind switch
     {
-        BottleneckKind.GpuLimited => Loc.Format(S.BottleneckGpu, assessment.GpuPercent ?? 0, assessment.GameCpuPercent ?? 0, assessment.Fps, assessment.CoresUsed),
-        BottleneckKind.CpuLimited => Loc.Format(S.BottleneckCpu, assessment.GameCpuPercent ?? 0, assessment.GpuPercent ?? 0, assessment.Fps, assessment.CoresUsed),
-        BottleneckKind.NearGpuLimit => Loc.Format(S.BottleneckNearGpu, assessment.GpuPercent ?? 0, assessment.GameCpuPercent ?? 0, assessment.Fps, assessment.CoresUsed),
-        BottleneckKind.Balanced => Loc.Format(S.BottleneckBalanced, assessment.GpuPercent ?? 0, assessment.GameCpuPercent ?? 0, assessment.Fps, assessment.CoresUsed),
+        BottleneckKind.GpuLimited => Loc.Format(S.BottleneckGpu, assessment.GpuPercent ?? 0, CpuText(assessment), assessment.Fps, assessment.CoresUsed),
+        BottleneckKind.CpuLimited => Loc.Format(S.BottleneckCpu, CpuText(assessment), assessment.GpuPercent ?? 0, assessment.Fps, assessment.CoresUsed),
+        BottleneckKind.NearGpuLimit => Loc.Format(S.BottleneckNearGpu, assessment.GpuPercent ?? 0, CpuText(assessment), assessment.Fps, assessment.CoresUsed),
+        BottleneckKind.Balanced => Loc.Format(S.BottleneckBalanced, assessment.GpuPercent ?? 0, CpuText(assessment), assessment.Fps, assessment.CoresUsed),
         _ => S.BottleneckUnknown
     };
 }

@@ -21,6 +21,7 @@ public sealed class LatencyService : IDisposable
     private DpcReading lastDpc = DpcReading.Unavailable;
     private DateTime readAt = DateTime.MinValue;
     private DateTime startedAt = DateTime.MinValue;
+    private DateTime stoppedAt = DateTime.MinValue;
 
     public bool IsMeasuring { get; private set; }
 
@@ -40,6 +41,7 @@ public sealed class LatencyService : IDisposable
     {
         if (!IsMeasuring) return;
         IsMeasuring = false;
+        stoppedAt = DateTime.UtcNow;
         probe.Stop();
     }
 
@@ -49,7 +51,7 @@ public sealed class LatencyService : IDisposable
         {
             // The last reading stays visible after Stop, so the numbers he was looking at do not
             // vanish when he presses the button.
-            return new LatencySnapshot(lastDpc, probe.Current, probe.State, LatencyVerdictKind.Unknown, false, startedAt);
+            return new LatencySnapshot(lastDpc, probe.Current, probe.State, LatencyVerdictKind.Unknown, false, startedAt, stoppedAt);
         }
 
         if (DateTime.UtcNow - readAt >= CounterInterval)
@@ -61,7 +63,7 @@ public sealed class LatencyService : IDisposable
         var delay = probe.Current;
         var state = probe.State;
         var verdict = Judge(lastDpc, delay, state);
-        return new LatencySnapshot(lastDpc, delay, state, verdict, true, startedAt);
+        return new LatencySnapshot(lastDpc, delay, state, verdict, true, startedAt, DateTime.MinValue);
     }
 
     /// <summary>

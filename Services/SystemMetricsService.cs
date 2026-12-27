@@ -12,6 +12,23 @@ public sealed class SystemMetricsService
     private SystemMetrics last = new(0, 0);
     private DateTime lastSampleAt = DateTime.MinValue;
 
+    public SystemMetricsService()
+    {
+        // The counters are deltas, so the very first reading has nothing to subtract. Priming
+        // here means the first number the UI asks for is a measured one, not a 0%.
+        try
+        {
+            if (NativeMethods.GetSystemTimes(out var idle, out var kernel, out var user))
+            {
+                previousIdle = idle.Value;
+                previousKernel = kernel.Value;
+                previousUser = user.Value;
+            }
+            Thread.Sleep(60);
+        }
+        catch { }
+    }
+
     public SystemMetrics Read()
     {
         // The CPU figure is a delta since the previous call, and two callers ask at different
