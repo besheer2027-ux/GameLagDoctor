@@ -566,7 +566,12 @@ public sealed partial class MainForm : Form
         return button;
     }
 
-    private Control Metric(string title, Label value, string foot, string glyph)
+    private Control Metric(string title, Label value, string foot, string glyph) => Metric(title, value, MetricFoot(foot), glyph);
+
+    /// <summary>A foot line the page can keep updating, for a figure that changes while the page is open.</summary>
+    private Label MetricFoot(string text) => new() { Text = text, ForeColor = SecondaryText, Font = new Font("Segoe UI", 9.5f), Dock = DockStyle.Bottom, Height = 28 };
+
+    private Control Metric(string title, Label value, Label footLabel, string glyph)
     {
         var box = new Panel { Dock = DockStyle.Fill, Height = 168, BackColor = CardColor, Margin = new Padding(0, 0, 14, 0), Padding = new Padding(22) };
         box.SizeChanged += (_, _) => UiGeometry.ApplyRoundedRegion(box, 16);
@@ -583,7 +588,6 @@ public sealed partial class MainForm : Form
                 g.DrawPath(pen, outline);
         };
         var titleLabel = new Label { Text = title, ForeColor = SecondaryText, Font = new Font("Segoe UI", 10, FontStyle.Bold), Dock = DockStyle.Top, Height = 29 };
-        var footLabel = new Label { Text = foot, ForeColor = SecondaryText, Font = new Font("Segoe UI", 9.5f), Dock = DockStyle.Bottom, Height = 28 };
         var glyphLabel = new Label { Text = glyph, ForeColor = accent, Font = new Font("Segoe UI Symbol", 16, FontStyle.Bold), Dock = DockStyle.Right, Width = 35, TextAlign = ContentAlignment.TopRight };
         value.Dock = DockStyle.Fill;
         value.TextAlign = ContentAlignment.MiddleLeft;

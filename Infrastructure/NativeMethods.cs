@@ -74,4 +74,69 @@ public static class NativeMethods
 
     [DllImport("advapi32.dll", SetLastError = true)]
     public static extern bool AdjustTokenPrivileges(IntPtr token, bool disableAll, ref TokenPrivileges newState, int bufferLength, IntPtr previousState, IntPtr returnLength);
+
+    // ---- display modes: what the monitor is actually running at, and what it can do ----
+
+    public const int EnumCurrentSettings = -1;
+    public const uint MonitorDefaultToNearest = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct MonitorInfoEx
+    {
+        public int Size;
+        public Rect Monitor;
+        public Rect Work;
+        public uint Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct DevMode
+    {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+        public short SpecVersion;
+        public short DriverVersion;
+        public short Size;
+        public short DriverExtra;
+        public int Fields;
+        public int PositionX;
+        public int PositionY;
+        public int DisplayOrientation;
+        public int DisplayFixedOutput;
+        public short Color;
+        public short Duplex;
+        public short YResolution;
+        public short TTOption;
+        public short Collate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string FormName;
+        public short LogPixels;
+        public int BitsPerPel;
+        public int PelsWidth;
+        public int PelsHeight;
+        public int DisplayFlags;
+        public int DisplayFrequency;
+        public int IcmMethod;
+        public int IcmIntent;
+        public int MediaType;
+        public int DitherType;
+        public int Reserved1;
+        public int Reserved2;
+        public int PanningWidth;
+        public int PanningHeight;
+    }
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfoEx info);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern bool EnumDisplaySettingsEx(string deviceName, int modeNumber, ref DevMode devMode, int flags);
 }

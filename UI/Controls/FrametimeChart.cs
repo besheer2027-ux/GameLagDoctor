@@ -13,7 +13,10 @@ internal sealed class FrametimeChart : Control
     public Color Accent = Color.FromArgb(74, 155, 255);
     public Color GridColor = Color.FromArgb(30, 43, 63);
     public Color ReferenceColor = Color.FromArgb(120, 200, 170, 90);
-    public string ReferenceLabel = "16.7 ms";
+
+    /// <summary>The frame budget of the display, in milliseconds. Null hides the reference line.</summary>
+    public double? ReferenceMs;
+    public string ReferenceLabel = string.Empty;
 
     public FrametimeChart()
     {
@@ -44,11 +47,15 @@ internal sealed class FrametimeChart : Control
                 g.DrawLine(grid, plot.Left, y, plot.Right, y);
             }
 
-        var referenceY = plot.Bottom - (float)plot.Height * (float)Math.Min(1.0, 16.667 / ceiling);
-        using (var reference = new Pen(ReferenceColor, 1f) { DashStyle = DashStyle.Dash })
-            g.DrawLine(reference, plot.Left, referenceY, plot.Right, referenceY);
-        using (var labelBrush = new SolidBrush(ReferenceColor))
-            g.DrawString(ReferenceLabel, labelFont, labelBrush, plot.Left + 2, Math.Max(1f, referenceY - 13f));
+        if (ReferenceMs is double referenceMs && referenceMs > 0)
+        {
+            var referenceY = plot.Bottom - (float)plot.Height * (float)Math.Min(1.0, referenceMs / ceiling);
+            using (var reference = new Pen(ReferenceColor, 1f) { DashStyle = DashStyle.Dash })
+                g.DrawLine(reference, plot.Left, referenceY, plot.Right, referenceY);
+            if (ReferenceLabel.Length > 0)
+                using (var labelBrush = new SolidBrush(ReferenceColor))
+                    g.DrawString(ReferenceLabel, labelFont, labelBrush, plot.Left + 2, Math.Max(1f, referenceY - 13f));
+        }
 
         if (samples.Count < 2) return;
 

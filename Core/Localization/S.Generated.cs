@@ -419,4 +419,9 @@ public static class S
     public static string BottleneckBalanced => Loc.T("BottleneckBalanced");
     public static string BottleneckUnknown => Loc.T("BottleneckUnknown");
     public static string GpuUnavailable => Loc.T("GpuUnavailable");
+    public static string DisplayRefreshLine => Loc.T("DisplayRefreshLine");
+    public static string DisplayRefreshUnknown => Loc.T("DisplayRefreshUnknown");
+    public static string FrameTimeChartCaptionWithRefresh => Loc.T("FrameTimeChartCaptionWithRefresh");
+    public static string FrameTimeChartCaptionNoRefresh => Loc.T("FrameTimeChartCaptionNoRefresh");
+    public static string PercentOfRefresh => Loc.T("PercentOfRefresh");
 }

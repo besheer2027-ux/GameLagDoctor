@@ -31,6 +31,7 @@ public sealed class AppServices
     public AiAdvisorService Ai { get; }
     public DefenderService Defender { get; }
     public FrameCaptureService Frames { get; }
+    public DisplayRefreshService Display { get; }
 
     private AppServices()
     {
@@ -52,6 +53,7 @@ public sealed class AppServices
         Ai = new AiAdvisorService(Hardware, ProcessCatalog, Network);
         Defender = new DefenderService(Processes);
         Frames = new FrameCaptureService(Processes, Metrics);
+        Display = new DisplayRefreshService(new DisplayRefreshReader());
     }
 
     /// <summary>Restores the saved language before the first window is built.</summary>

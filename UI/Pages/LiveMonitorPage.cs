@@ -8,7 +8,8 @@ public sealed partial class MainForm
 {
     private Label? captureStateLabel;
     private Button? captureToggle;
-    private Label? captureStatusLabel, fpsValue, onePercentValue, pointOnePercentValue, averageValue, bottleneckValue, gpuNoteLabel;
+    private Label? captureStatusLabel, fpsValue, fpsFoot, onePercentValue, pointOnePercentValue, averageValue, bottleneckValue, gpuNoteLabel;
+    private Label? displayLabel, chartCaption;
     private FrametimeChart? frametimeChart;
     private Action? liveMonitorRefresh;
 
@@ -27,6 +28,17 @@ public sealed partial class MainForm
         stateRow.Controls.Add(captureStateLabel);
         stateRow.Controls.Add(captureToggle);
         AddContent(capture, stateRow);
+
+        displayLabel = new Label
+        {
+            Text = "",
+            AutoSize = true,
+            ForeColor = SecondaryText,
+            Font = new Font("Segoe UI", 10.5f),
+            MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0),
+            Margin = new Padding(0, 0, 0, 6)
+        };
+        AddContent(capture, displayLabel);
 
         captureStatusLabel = new Label
         {
@@ -55,7 +67,8 @@ public sealed partial class MainForm
         onePercentValue = MetricValue();
         pointOnePercentValue = MetricValue();
         averageValue = MetricValue();
-        metrics.Controls.Add(Metric(S.FpsMetric, fpsValue, "", "▶"), 0, 0);
+        fpsFoot = MetricFoot(string.Empty);
+        metrics.Controls.Add(Metric(S.FpsMetric, fpsValue, fpsFoot, "▶"), 0, 0);
         metrics.Controls.Add(Metric(S.OnePercentLowMetric, onePercentValue, "", "▤"), 1, 0);
         metrics.Controls.Add(Metric(S.PointOnePercentLowMetric, pointOnePercentValue, "", "▥"), 2, 0);
         metrics.Controls.Add(Metric(S.AverageFrameTimeMetric, averageValue, "", "◷"), 3, 0);
@@ -71,7 +84,16 @@ public sealed partial class MainForm
             ReferenceColor = Dark ? Color.FromArgb(120, 200, 170, 90) : Color.FromArgb(140, 190, 150, 60)
         };
         AddContent(capture, frametimeChart);
-        AddParagraph(capture, Loc.Format(S.FrameTimeChartCaption, 240));
+        chartCaption = new Label
+        {
+            Text = "",
+            AutoSize = true,
+            ForeColor = SecondaryText,
+            Font = new Font("Segoe UI", 10),
+            MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0),
+            Margin = new Padding(0, 3, 0, 16)
+        };
+        AddContent(capture, chartCaption);
         body.Controls.Add(capture);
 
         var bottleneck = Card(S.BottleneckTitle);
@@ -130,6 +152,25 @@ public sealed partial class MainForm
     {
         if (captureStateLabel is null || captureToggle is null || frametimeChart is null) return;
 
+        var display = services.Display.Read(Handle);
+        if (displayLabel is not null)
+        {
+            displayLabel.Text = display.CurrentHz is int currentHz
+                ? Loc.Format(S.DisplayRefreshLine, currentHz, display.MaxHz ?? currentHz)
+                : S.DisplayRefreshUnknown;
+        }
+        if (frametimeChart is not null)
+        {
+            frametimeChart.ReferenceMs = display.FrameBudgetMs;
+            frametimeChart.ReferenceLabel = display.CurrentHz is int rate ? Loc.Format(S.MillisecondsValue, 1000.0 / rate) : string.Empty;
+        }
+        if (chartCaption is not null)
+        {
+            chartCaption.Text = display.CurrentHz is int captionRate && display.FrameBudgetMs is double budget
+                ? Loc.Format(S.FrameTimeChartCaptionWithRefresh, 240, captionRate, budget)
+                : Loc.Format(S.FrameTimeChartCaptionNoRefresh, 240);
+        }
+
         var snapshot = services.Frames.Snapshot();
         var capturing = snapshot.IsCapturing;
 
@@ -152,11 +193,15 @@ public sealed partial class MainForm
 
         var frames = snapshot.Frames;
         if (fpsValue is not null) fpsValue.Text = frames.HasFrames ? Loc.Format(S.FpsValue, frames.Fps) : S.NoReadingYet;
+        if (fpsFoot is not null)
+            fpsFoot.Text = frames.HasFrames && display.CurrentHz is int refreshRate
+                ? Loc.Format(S.PercentOfRefresh, 100.0 * frames.Fps / refreshRate, refreshRate)
+                : string.Empty;
         if (onePercentValue is not null) onePercentValue.Text = frames.HasFrames ? Loc.Format(S.FpsValue, frames.OnePercentLowFps) : S.NoReadingYet;
         if (pointOnePercentValue is not null) pointOnePercentValue.Text = frames.HasFrames ? Loc.Format(S.FpsValue, frames.PointOnePercentLowFps) : S.NoReadingYet;
         if (averageValue is not null) averageValue.Text = frames.HasFrames ? Loc.Format(S.MillisecondsValue, frames.AverageFrameTimeMs) : S.NoReadingYet;
 
-        frametimeChart.SetSamples(snapshot.RecentFrameTimes);
+        frametimeChart?.SetSamples(snapshot.RecentFrameTimes);
 
         if (bottleneckValue is not null) bottleneckValue.Text = DescribeBottleneck(snapshot.Bottleneck);
         if (gpuNoteLabel is not null) gpuNoteLabel.Visible = snapshot.GpuPercent is null;
