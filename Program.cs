@@ -15,6 +15,20 @@ internal static class Program
             Loc.Format(S.CrashBody, error.Message, report), S.CrashTitle, MessageBoxButtons.OK, MessageBoxIcon.Error));
 
         var services = AppServices.Current;
+
+        // --restore-all puts back everything the journal holds and exits. The uninstaller runs it,
+        // so removing the app never leaves a power plan, a priority or a paused service behind.
+        if (args.Any(argument => argument.Equals("--restore-all", StringComparison.OrdinalIgnoreCase)))
+        {
+            try
+            {
+                services.Performance.RestorePending();
+                AppLog.Current.Info("restore-all: everything in the journal was put back");
+            }
+            catch (Exception error) { AppLog.Current.Error("restore-all failed", error); }
+            return;
+        }
+
         services.LoadPreferences();
         AppTheme.Load(services.Settings.Theme);
         ApplicationConfiguration.Initialize();
