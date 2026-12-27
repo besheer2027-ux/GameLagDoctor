@@ -22,7 +22,8 @@ public sealed class FrameCaptureService : IDisposable
     /// <summary>Distinct session name so a stale capture from a crash can be stopped, and so we never fight another tool's session.</summary>
     private const string SessionName = "GameLagDoctor";
 
-    private const int ChartPoints = 960;
+    private const int ChartPoints = 4000;
+    private const double ChartWindowMs = 5000;
     private const double LiveWindowMs = 1000;
     private static readonly TimeSpan PercentileInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan GpuInterval = TimeSpan.FromSeconds(1);
@@ -52,9 +53,14 @@ public sealed class FrameCaptureService : IDisposable
         "ShellExperienceHost", "LockApp", "TextInputHost", "GameLagDoctor"
     };
 
-    /// <summary>Frametimes are counted into 0.05 ms buckets for the session percentiles.</summary>
-    private const double HistogramBucketMs = 0.05;
-    private const int HistogramBuckets = 4000;
+    /// <summary>
+    /// Frametimes are counted into 0.02 ms buckets for the session percentiles, which is 0.5% of
+    /// a frame at 240 Hz and 0.1% at 60 - fine enough that the 1% low does not depend on the
+    /// frame rate the machine happens to run at. Anything longer than 100 ms lands in the last
+    /// bucket; the worst frame is kept exactly.
+    /// </summary>
+    private const double HistogramBucketMs = 0.02;
+    private const int HistogramBuckets = 5000;
 
     private readonly object gate = new();
     private readonly IProcessRunner runner;
@@ -645,7 +651,13 @@ public sealed class FrameCaptureService : IDisposable
             samples.Histogram[Math.Clamp((int)(frameTimeMs / HistogramBucketMs), 0, HistogramBuckets - 1)]++;
             samples.Window.Add(new FrameTick(samples.ElapsedMs, frameTimeMs));
             samples.Chart.Enqueue(new FramePoint(samples.ElapsedMs, Math.Min(frameTimeMs, ChartMaxMs)));
-            while (samples.Chart.Count > ChartPoints) samples.Chart.Dequeue();
+            // Trimmed by time, not by a frame count: at 240 FPS a fixed count is a different
+            // number of seconds than it is at 60.
+            while (samples.Chart.Count > 0
+                   && (samples.ElapsedMs - samples.Chart.Peek().TimeMs > ChartWindowMs || samples.Chart.Count > ChartPoints))
+            {
+                samples.Chart.Dequeue();
+            }
             samples.Count++;
             samples.LastFrameAt = DateTime.UtcNow;
             lastFrameArrivalMs = (DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds;

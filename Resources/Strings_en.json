@@ -402,7 +402,6 @@
   "FpsValue": "{0:0} FPS",
   "MillisecondsValue": "{0:0.0} ms",
   "NoReadingYet": "—",
-  "FrameTimeChartCaption": "Last {0} frames in milliseconds. The dashed line is 60 FPS.",
   "BottleneckTitle": "What is limiting the frame rate",
   "BottleneckIntro": "This is an inference from the numbers above, not a measurement of your hardware: GPU utilisation from Windows performance counters, total CPU utilisation, and the frame rate. Treat it as a hint about where to look next.",
   "BottleneckGpu": "The GPU looks like the limit: it is at {0:0}% while the captured process uses {1} and the game runs at {2:0} FPS. Lowering graphics settings or resolution is what moves these numbers.",

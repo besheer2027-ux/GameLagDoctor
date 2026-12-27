@@ -410,7 +410,6 @@ public static class S
     public static string FpsValue => Loc.T("FpsValue");
     public static string MillisecondsValue => Loc.T("MillisecondsValue");
     public static string NoReadingYet => Loc.T("NoReadingYet");
-    public static string FrameTimeChartCaption => Loc.T("FrameTimeChartCaption");
     public static string BottleneckTitle => Loc.T("BottleneckTitle");
     public static string BottleneckIntro => Loc.T("BottleneckIntro");
     public static string BottleneckGpu => Loc.T("BottleneckGpu");

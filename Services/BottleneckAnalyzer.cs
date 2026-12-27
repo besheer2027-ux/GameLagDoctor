@@ -12,7 +12,9 @@ namespace GameLagDoctor.Services;
 /// </summary>
 public static class BottleneckAnalyzer
 {
-    private const int MinimumFrames = 120;
+    /// <summary>Two seconds of frames, whatever the frame rate: a frame count alone means 0.5 s at 240 FPS and 4 s at 30.</summary>
+    private const double MinimumSeconds = 2.0;
+    private const int AbsoluteMinimumFrames = 30;
 
     public static BottleneckAssessment Assess(FrameStats frames, double? gpuPercent, double? gameCpuPercent, double? busiestThreadPercent, double machineCpuPercent, bool hasFreshData)
     {
@@ -20,7 +22,9 @@ public static class BottleneckAnalyzer
         var coresUsed = gameCpuPercent is double game ? game * cores / 100.0 : 0;
 
         // Without a live frame rate there is nothing to be limited by, so no verdict is offered.
-        if (!frames.HasFrames || !hasFreshData || frames.FrameCount < MinimumFrames || gpuPercent is null)
+        var secondsOfFrames = frames.AverageFrameTimeMs > 0 ? frames.FrameCount * frames.AverageFrameTimeMs / 1000.0 : 0;
+        if (!frames.HasFrames || !hasFreshData || gpuPercent is null
+            || frames.FrameCount < AbsoluteMinimumFrames || secondsOfFrames < MinimumSeconds)
             return new BottleneckAssessment(BottleneckKind.Unknown, gpuPercent, gameCpuPercent, busiestThreadPercent, machineCpuPercent, coresUsed, frames.SmoothedFps);
 
         var gpu = gpuPercent.Value;

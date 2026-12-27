@@ -55,16 +55,18 @@ public sealed class SessionBenchmarkService
     }
 
     /// <summary>
-    /// The honest comparison. A difference counts only when it is bigger than both 1 FPS and 2%
-    /// of the baseline, which is roughly the run-to-run spread of two one-minute windows on the
-    /// same machine; below that the app says there is no measurable difference.
+    /// The honest comparison. A difference counts only when it is bigger than 2.5% of the
+    /// baseline, which is roughly the run-to-run spread of two one-minute windows on the same
+    /// machine; below that the app says there is no measurable difference.
     /// </summary>
     public BenchmarkResult Compare(BenchmarkWindow baseline, BenchmarkWindow after)
     {
         var fpsDelta = after.AverageFps - baseline.AverageFps;
         var lowDelta = after.OnePercentLowFps - baseline.OnePercentLowFps;
         var worstGain = baseline.WorstFrameMs - after.WorstFrameMs;
-        var threshold = Math.Max(1.0, baseline.AverageFps * 0.02);
+        // A fixed 1 FPS floor is a 60 FPS assumption: it is noise at 240 FPS and 3% at 30.
+        // The threshold is a share of the baseline, so it means the same thing at any frame rate.
+        var threshold = baseline.AverageFps * 0.025;
         var meaningful = Math.Abs(fpsDelta) >= threshold;
         Result = new BenchmarkResult(baseline, after, fpsDelta, lowDelta, worstGain, meaningful);
         Baseline = baseline;

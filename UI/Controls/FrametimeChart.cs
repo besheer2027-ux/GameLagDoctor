@@ -28,7 +28,7 @@ internal sealed class FrametimeChart : Control
 
     private double renderEdgeMs;
     private double lastPaintMs;
-    private double ceiling = 33.3;
+    private double ceiling;
 
     public Color Accent = Color.FromArgb(74, 155, 255);
     public Color GridColor = Color.FromArgb(30, 43, 63);
@@ -61,15 +61,21 @@ internal sealed class FrametimeChart : Control
         // The scale is taken from the points that are actually inside the window, not from every
         // sample ever collected: a spike that has already scrolled off screen must not keep
         // squashing the curve that is still visible.
+        // The vertical floor follows the display, not 60 FPS: on a 240 Hz panel the frame budget
+        // is 4.2 ms, and a 33 ms axis would squash the whole curve into the bottom of the chart.
+        // Two and a half frame budgets leaves room for a spike to be visible.
+        var floor = ReferenceMs is double budget && budget > 0 ? budget * 2.5 : 33.3;
+        if (ceiling < floor) ceiling = floor;
+
         var newestForScale = samples.Count > 0 ? samples[^1].TimeMs : 0;
-        var needed = 33.3;
+        var needed = floor;
         foreach (var sample in samples)
         {
             if (newestForScale - sample.TimeMs > WindowMs) continue;
             needed = Math.Max(needed, sample.FrameTimeMs);
         }
         if (needed > ceiling) ceiling = needed * 1.08;
-        else if (needed < ceiling * 0.7) ceiling = Math.Max(33.3, needed * 1.15);
+        else if (needed < ceiling * 0.7) ceiling = Math.Max(floor, needed * 1.15);
 
         using (var grid = new Pen(GridColor))
             for (var index = 1; index < 4; index++)
