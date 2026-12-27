@@ -1,6 +1,6 @@
 using System.Drawing.Drawing2D;
 
-namespace GameLagDoctor;
+namespace GameLagDoctor.UI;
 
 /// <summary>
 /// The first thing the user sees: a short, calm entrance that makes the app feel deliberate
@@ -25,7 +25,8 @@ internal sealed class SplashForm : Form
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
         animator.Tick += (_, _) =>
         {
-            phase += 0.07f; if (phase > MathF.PI * 2) phase -= MathF.PI * 2;
+            phase += 0.07f;
+            if (phase > MathF.PI * 2) phase -= MathF.PI * 2;
             fade = Math.Min(1f, fade + 0.07f);
             progress = Math.Min(1f, progress + 0.014f);
             Opacity = fade;
@@ -37,13 +38,14 @@ internal sealed class SplashForm : Form
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
         using (var background = new SolidBrush(BackColor)) g.FillRectangle(background, ClientRectangle);
         var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
-        using (var path = MainForm.RoundedPath(bounds, 24))
+        using (var path = UiGeometry.RoundedPath(bounds, 24))
         using (var brush = new LinearGradientBrush(bounds, Color.FromArgb(23, 38, 64), Color.FromArgb(10, 15, 26), 55f))
             g.FillPath(brush, path);
-        using (var path = MainForm.RoundedPath(bounds, 24))
+        using (var path = UiGeometry.RoundedPath(bounds, 24))
         using (var pen = new Pen(Color.FromArgb(64, 74, 155, 255), 1.3f))
             g.DrawPath(pen, path);
 
@@ -83,18 +85,18 @@ internal sealed class SplashForm : Form
         using (var centred = new StringFormat { Alignment = StringAlignment.Center })
             g.DrawString("GameLagDoctor", titleFont, titleBrush, new RectangleF(0, 214, Width, 44), centred);
 
+        // The tagline is the product name's own line and stays in English in both languages.
         using (var subFont = new Font("Segoe UI", 11.5f))
         using (var subBrush = new SolidBrush(Color.FromArgb(150, 168, 195)))
         using (var centred = new StringFormat { Alignment = StringAlignment.Center })
             g.DrawString("Know your PC. Make it faster.", subFont, subBrush, new RectangleF(0, 258, Width, 26), centred);
 
-        // Progress bar.
         var track = new Rectangle(120, 302, Width - 240, 5);
-        using (var trackPath = MainForm.RoundedPath(track, 3))
+        using (var trackPath = UiGeometry.RoundedPath(track, 3))
         using (var trackBrush = new SolidBrush(Color.FromArgb(38, 52, 74)))
             g.FillPath(trackBrush, trackPath);
         var filled = new Rectangle(track.X, track.Y, Math.Max(6, (int)(track.Width * progress)), track.Height);
-        using (var fillPath = MainForm.RoundedPath(filled, 3))
+        using (var fillPath = UiGeometry.RoundedPath(filled, 3))
         using (var fillBrush = new LinearGradientBrush(filled, Color.FromArgb(96, 172, 255), Color.FromArgb(74, 100, 238), 0f))
             g.FillPath(fillBrush, fillPath);
     }

@@ -1,0 +1,734 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Drawing.Drawing2D;
+using GameLagDoctor.Core;
+using GameLagDoctor.Models;
+using GameLagDoctor.Services;
+
+namespace GameLagDoctor.UI;
+
+/// <summary>
+/// The window: sidebar, header and the page host. Pages live in their own partial files under
+/// Pages/, so the shell stays readable and a page can be changed without touching the rest.
+/// </summary>
+public sealed partial class MainForm : Form
+{
+    private static readonly Lazy<Image?> WhatsAppLogo = new(LoadWhatsAppLogo);
+
+    private Color bg = Color.FromArgb(9, 13, 23), sideBg = Color.FromArgb(12, 18, 31), cardBg = Color.FromArgb(19, 27, 43);
+    private Color accent = Color.FromArgb(86, 150, 255), text = Color.FromArgb(245, 249, 255), muted = Color.FromArgb(148, 165, 191);
+    private readonly Color lightBg = Color.FromArgb(244, 247, 252), lightSide = Color.FromArgb(252, 253, 255), lightCard = Color.FromArgb(255, 255, 255);
+
+    private Panel? pageHost;
+    private Label? cpuNumber, ramNumber, pageHeading, pageSubheading, statusLabel, switchMeter;
+    private string currentPage = "home";
+    private readonly System.Windows.Forms.Timer liveTimer = new() { Interval = 1000 };
+    private readonly System.Windows.Forms.Timer motionTimer = new() { Interval = 16 };
+    private int motionFrame;
+    private readonly System.Windows.Forms.Timer uiTimer = new() { Interval = 60 };
+    private float uiPhase;
+    private readonly List<NavButton> navButtons = new();
+    private readonly Dictionary<string, Control> pageCache = new();
+    private bool resizingPage;
+
+    private readonly AppServices services = AppServices.Current;
+
+    private bool Dark => AppTheme.IsDark;
+
+    private void ApplyPalette()
+    {
+        if (AppTheme.Mode == AppTheme.ThemeMode.Comfort)
+        {
+            bg = Color.FromArgb(26, 23, 20); sideBg = Color.FromArgb(32, 28, 23); cardBg = Color.FromArgb(41, 36, 29);
+            accent = Color.FromArgb(236, 176, 104); text = Color.FromArgb(240, 234, 223); muted = Color.FromArgb(176, 162, 142);
+        }
+        else
+        {
+            bg = Color.FromArgb(9, 13, 23); sideBg = Color.FromArgb(12, 18, 31); cardBg = Color.FromArgb(19, 27, 43);
+            accent = Color.FromArgb(86, 150, 255); text = Color.FromArgb(245, 249, 255); muted = Color.FromArgb(148, 165, 191);
+        }
+    }
+
+    private Color Background => Dark ? bg : lightBg;
+    private Color SidebarColor => Dark ? sideBg : lightSide;
+    private Color CardColor => Dark ? cardBg : lightCard;
+    private Color MainText => Dark ? text : Color.FromArgb(34, 46, 64);
+    private Color SecondaryText => Dark ? muted : Color.FromArgb(102, 117, 139);
+
+    public MainForm()
+    {
+        Text = "GameLagDoctor";
+        MinimumSize = new Size(1080, 720);
+        Size = new Size(1440, 900);
+        if (LoadAppIcon() is { } appIcon) Icon = appIcon;
+        StartPosition = FormStartPosition.CenterScreen;
+        Font = new Font("Segoe UI", 10.5f);
+        DoubleBuffered = true;
+        AutoScaleMode = AutoScaleMode.Dpi;
+
+        // Recover any temporary changes left behind by a crash or forced shutdown.
+        services.Performance.RestorePending();
+
+        RenderShell();
+        Shown += (_, _) =>
+        {
+            ResizeCurrentPage();
+            var warm = new System.Windows.Forms.Timer { Interval = 900 };
+            warm.Tick += (_, _) => { warm.Stop(); warm.Dispose(); PrebuildPages(); };
+            warm.Start();
+        };
+        liveTimer.Tick += (_, _) =>
+        {
+            RefreshLiveStats();
+            try
+            {
+                if (services.Performance.CheckTargetExited()) SetStatus(S.GameClosedCPUPriorityAndPower);
+            }
+            catch { }
+        };
+        liveTimer.Start();
+        uiTimer.Tick += (_, _) => TickUi();
+        uiTimer.Start();
+        motionTimer.Tick += (_, _) => AnimatePage();
+        FormClosing += (_, _) =>
+        {
+            liveTimer.Stop(); motionTimer.Stop(); uiTimer.Stop();
+            liveTimer.Dispose(); motionTimer.Dispose(); uiTimer.Dispose();
+            services.Performance.Restore();
+        };
+    }
+
+    private void RenderShell()
+    {
+        ApplyPalette();
+        SuspendLayout();
+        Controls.Clear();
+        navButtons.Clear();
+        pageCache.Clear();
+        BackColor = Background;
+        ForeColor = MainText;
+
+        var frame = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Background, Padding = new Padding(0) };
+        frame.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 272));
+        frame.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        Controls.Add(frame);
+        frame.Controls.Add(BuildSidebar(), 0, 0);
+
+        var main = new GradientPanel { Dock = DockStyle.Fill, BackColor = Background, TopColor = Background, BottomColor = ControlPaint.Dark(Background, 0.10f), Padding = new Padding(38, 28, 38, 30) };
+        frame.Controls.Add(main, 1, 0);
+        var header = BuildHeader();
+        header.Dock = DockStyle.Top;
+        header.Height = 96;
+        pageHost = new GradientPanel { Dock = DockStyle.Fill, BackColor = Background, TopColor = Background, BottomColor = ControlPaint.Dark(Background, 0.10f), AutoScroll = true, Padding = new Padding(0, 4, 8, 18) };
+        pageHost.Resize += (_, _) => ResizeCurrentPage();
+        main.Controls.Add(pageHost);
+        main.Controls.Add(header);
+        ShowPage(currentPage, animate: false);
+        ResumeLayout(true);
+    }
+
+    private Control BuildSidebar()
+    {
+        var side = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = SidebarColor, Padding = new Padding(20, 26, 20, 20), ColumnCount = 1, RowCount = 3 };
+        side.RowStyles.Add(new RowStyle(SizeType.Absolute, 132));
+        side.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        side.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
+        side.Controls.Add(new BrandPanel { Dock = DockStyle.Fill, BackColor = SidebarColor }, 0, 0);
+
+        var nav = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = false, BackColor = SidebarColor, Padding = new Padding(0, 20, 0, 0) };
+        AddNav(nav, NavGlyph.Home, S.Overview, "home");
+        AddNav(nav, NavGlyph.Device, S.DeviceDetails, "device");
+        AddNav(nav, NavGlyph.Diagnostics, S.Diagnostics, "diagnostics");
+        AddNav(nav, NavGlyph.Boost, S.GamePerformance, "boost");
+        AddNav(nav, NavGlyph.Network, S.Network, "network");
+        AddNav(nav, NavGlyph.Assistant, S.AIAssistant, "ai");
+        AddNav(nav, NavGlyph.Security, S.Security, "security");
+        side.Controls.Add(nav, 0, 1);
+
+        var contact = new Button
+        {
+            Dock = DockStyle.Fill,
+            Text = string.Empty,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Dark ? Color.FromArgb(13, 112, 87) : Color.FromArgb(18, 125, 94),
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI", 11, FontStyle.Bold),
+            Cursor = Cursors.Hand,
+            Margin = new Padding(0),
+            AccessibleName = "Open WhatsApp chat with bisho_cs"
+        };
+        contact.FlatAppearance.BorderSize = 0;
+        contact.FlatAppearance.MouseOverBackColor = Color.FromArgb(18, 135, 102);
+        contact.SizeChanged += (_, _) => UiGeometry.ApplyRoundedRegion(contact, 12);
+        contact.Paint += (_, e) => PaintWhatsApp(contact, e.Graphics);
+        contact.Click += (_, _) => OpenWhatsAppChat();
+        side.Controls.Add(contact, 0, 2);
+        return side;
+    }
+
+    private void AddNav(FlowLayoutPanel nav, NavGlyph icon, string title, string page)
+    {
+        var item = new NavButton
+        {
+            Text = title,
+            Icon = icon,
+            Width = 232,
+            Height = 58,
+            Margin = new Padding(0, 0, 0, 9),
+            Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
+            BaseBack = SidebarColor,
+            HoverBack = CardColor,
+            IdleText = SecondaryText,
+            ActiveText = MainText,
+            Accent = accent,
+            BarOnRight = !Loc.IsEnglish,
+            Cursor = Cursors.Hand,
+            TabStop = false
+        };
+        item.Click += (_, _) => ShowPage(page);
+        nav.Controls.Add(item);
+        navButtons.Add(item);
+    }
+
+    private void AnimatedRebuild(Action rebuild)
+    {
+        var fadeOut = new System.Windows.Forms.Timer { Interval = 14 };
+        var step = 0;
+        fadeOut.Tick += (_, _) =>
+        {
+            step++;
+            try { Opacity = Math.Max(0.2, 1.0 - step / 5.0); } catch { }
+            if (step < 5) return;
+            fadeOut.Stop();
+            fadeOut.Dispose();
+            try { rebuild(); } catch { }
+            var fadeIn = new System.Windows.Forms.Timer { Interval = 14 };
+            var back = 0;
+            fadeIn.Tick += (_, _) =>
+            {
+                back++;
+                try { Opacity = Math.Min(1.0, 0.2 + back / 5.0); } catch { }
+                if (back < 5) return;
+                fadeIn.Stop();
+                fadeIn.Dispose();
+                try { Opacity = 1.0; } catch { }
+            };
+            fadeIn.Start();
+        };
+        fadeOut.Start();
+    }
+
+    private void TickUi()
+    {
+        uiPhase += 0.14f;
+        if (uiPhase > 628f) uiPhase -= 628f;
+        foreach (var item in navButtons) item.Tick(uiPhase);
+    }
+
+    private Control BuildHeader()
+    {
+        var header = new Panel { BackColor = Background };
+        pageHeading = new Label { AutoSize = true, Location = new Point(0, 3), Font = new Font("Segoe UI", 30, FontStyle.Bold), ForeColor = MainText, Text = "" };
+        pageSubheading = new Label { AutoSize = true, Location = new Point(2, 63), Font = new Font("Segoe UI", 12), ForeColor = SecondaryText, Text = "" };
+        statusLabel = new Label { AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right, Font = new Font("Segoe UI", 10), ForeColor = SecondaryText, TextAlign = ContentAlignment.MiddleRight };
+        switchMeter = new Label { AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right, Font = new Font("Segoe UI", 8.5f), ForeColor = SecondaryText, Text = "" };
+        header.Controls.Add(switchMeter);
+
+        var actions = new FlowLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, BackColor = Background, Padding = new Padding(0), Margin = new Padding(0) };
+        var lang = ToolbarButton(Loc.IsEnglish ? "عربي مصري" : "English");
+        lang.Click += (_, _) => AnimatedRebuild(() => { ToggleLanguage(); RenderShell(); });
+        var theme = ToolbarButton(AppTheme.Mode switch
+        {
+            AppTheme.ThemeMode.Dark => "☀  " + S.Light,
+            AppTheme.ThemeMode.Light => "◐  " + S.Comfort,
+            _ => "☾  " + S.Dark
+        });
+        theme.Click += (_, _) => AnimatedRebuild(() => { AppTheme.Cycle(); RenderShell(); });
+        actions.Controls.Add(lang);
+        actions.Controls.Add(theme);
+        header.Controls.Add(pageHeading);
+        header.Controls.Add(pageSubheading);
+        header.Controls.Add(statusLabel);
+        header.Controls.Add(actions);
+        header.Paint += (_, e) =>
+        {
+            using var pen = new Pen(Dark ? Color.FromArgb(34, 47, 67) : Color.FromArgb(222, 230, 240));
+            e.Graphics.DrawLine(pen, 0, header.Height - 1, header.Width, header.Height - 1);
+        };
+        header.Resize += (_, _) =>
+        {
+            actions.Location = new Point(Math.Max(0, header.ClientSize.Width - actions.Width), 8);
+            statusLabel.Location = new Point(Math.Max(0, header.ClientSize.Width - actions.Width - statusLabel.Width - 18), 60);
+            if (switchMeter != null) switchMeter.Location = new Point(Math.Max(0, header.ClientSize.Width - switchMeter.Width - 2), 80);
+        };
+        return header;
+    }
+
+    private static void ToggleLanguage()
+    {
+        var settings = AppServices.Current.Settings;
+        var english = !Loc.IsEnglish;
+        settings.IsEnglish = english;
+        LocalizationService.Current.SetLanguage(english);
+    }
+
+    private Button ToolbarButton(string title)
+    {
+        var button = new Button
+        {
+            Text = title,
+            AutoSize = true,
+            Height = 42,
+            MinimumSize = new Size(98, 42),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = CardColor,
+            ForeColor = MainText,
+            Font = new Font("Segoe UI", 10, FontStyle.Bold),
+            Cursor = Cursors.Hand,
+            Margin = new Padding(7, 0, 0, 0),
+            Padding = new Padding(12, 0, 12, 0)
+        };
+        button.FlatAppearance.BorderColor = Dark ? Color.FromArgb(50, 65, 88) : Color.FromArgb(222, 229, 239);
+        button.FlatAppearance.MouseOverBackColor = Dark ? Color.FromArgb(30, 44, 66) : Color.FromArgb(236, 242, 251);
+        button.SizeChanged += (_, _) => UiGeometry.ApplyRoundedRegion(button, 9);
+        return button;
+    }
+
+    private void ShowPage(string page, bool animate = true)
+    {
+        var clock = Stopwatch.StartNew();
+        currentPage = page;
+        if (pageHost is null) return;
+        pageHost.SuspendLayout();
+        pageHost.BackColor = Background;
+        for (var i = 0; i < navButtons.Count; i++)
+        {
+            navButtons[i].Active = i == Array.IndexOf(new[] { "home", "device", "diagnostics", "boost", "network", "ai", "security" }, page);
+            navButtons[i].Invalidate();
+        }
+        var title = page switch
+        {
+            "device" => S.DeviceDetails,
+            "diagnostics" => S.SystemDiagnostics,
+            "boost" => S.GamePerformance,
+            "network" => S.Network,
+            "ai" => S.AIAssistant,
+            "security" => S.SecurityCenter,
+            _ => S.PerformanceOverview
+        };
+        if (pageHeading != null) pageHeading.Text = title;
+        if (pageSubheading != null)
+            pageSubheading.Text = page switch
+            {
+                "device" => S.HardwareAndWindowsDetails,
+                "diagnostics" => S.ReviewSystemHealthAndWindowsChecks,
+                "boost" => S.ChoosePracticalReversiblePerformanceSettings,
+                "network" => S.MeasureYourConnectionAndSteadyIt,
+                "ai" => S.ExplainsYourResultsAndWhatTo,
+                "security" => S.RunAScanWithMicrosoftDefender,
+                _ => S.LiveSystemStatusAndUsefulActions
+            };
+
+        Control body;
+        if (!pageCache.TryGetValue(page, out var existing) || existing.IsDisposed)
+        {
+            body = PageFlow();
+            body.SuspendLayout();
+            switch (page)
+            {
+                case "device": BuildDevice((FlowLayoutPanel)body); break;
+                case "diagnostics": BuildDiagnostics((FlowLayoutPanel)body); break;
+                case "boost": BuildBoost((FlowLayoutPanel)body); break;
+                case "network": BuildNetwork((FlowLayoutPanel)body); break;
+                case "ai": BuildAssistant((FlowLayoutPanel)body); break;
+                case "security": BuildSecurity((FlowLayoutPanel)body); break;
+                default: BuildHome((FlowLayoutPanel)body); break;
+            }
+            body.ResumeLayout(false);
+            pageCache[page] = body;
+            body.Visible = false;
+            pageHost.Controls.Add(body);
+        }
+        else body = existing;
+
+        // Pages stay parented once built; switching only toggles visibility, so no re-layout of the page tree.
+        foreach (Control other in pageHost.Controls)
+            if (!ReferenceEquals(other, body) && other.Visible) other.Visible = false;
+        body.Location = new Point(0, 0);
+        body.Visible = true;
+        body.BringToFront();
+        pageHost.ResumeLayout(true);
+        ResizeCurrentPage();
+        clock.Stop();
+        if (switchMeter is { IsDisposed: false }) switchMeter.Text = "تنقل " + clock.ElapsedMilliseconds + " ms";
+        if (page == "network") try { networkStateRefresh?.Invoke(); } catch { }
+    }
+
+    private FlowLayoutPanel PageFlow() => new()
+    {
+        AutoSize = true,
+        AutoSizeMode = AutoSizeMode.GrowOnly,
+        FlowDirection = FlowDirection.TopDown,
+        WrapContents = false,
+        BackColor = Background,
+        Margin = new Padding(0),
+        Padding = new Padding(0),
+        Width = Math.Max(520, (pageHost?.ClientSize.Width ?? 920) - 24),
+        RightToLeft = RightToLeft.No
+    };
+
+    private void AnimatePage()
+    {
+        if (pageHost is null || pageHost.Controls.Count == 0) { motionTimer.Stop(); return; }
+        motionFrame++;
+        var t = Math.Min(1d, motionFrame / 9d);
+        var eased = 1d - Math.Pow(1d - t, 3);
+        var page = pageHost.Controls[0];
+        page.Location = new Point(0, (int)Math.Round(14 * (1d - eased)));
+        if (motionFrame >= 9) motionTimer.Stop();
+    }
+
+    private void ResizeCurrentPage()
+    {
+        if (resizingPage || pageHost is null) return;
+        FlowLayoutPanel? flow = null;
+        foreach (Control control in pageHost.Controls)
+            if (control.Visible && control is FlowLayoutPanel candidate) { flow = candidate; break; }
+        if (flow is null) return;
+        var width = Math.Max(520, pageHost.ClientSize.Width - 24);
+        if (flow.MinimumSize.Width == width) return;
+        resizingPage = true;
+        try
+        {
+            flow.SuspendLayout();
+            flow.MinimumSize = new Size(width, 0);
+            flow.Width = width;
+            foreach (Control control in flow.Controls)
+            {
+                if (control is TableLayoutPanel)
+                {
+                    if (control.Width == width - 10) continue;
+                    control.MinimumSize = new Size(width - 10, 0);
+                    control.Width = width - 10;
+                }
+                else if (control is TextBox)
+                {
+                    if (control.Width != width - 10) control.Width = width - 10;
+                }
+            }
+            flow.ResumeLayout();
+        }
+        finally { resizingPage = false; }
+    }
+
+    private void DiscardPage(string page)
+    {
+        if (pageHost is null || !pageCache.TryGetValue(page, out var control)) return;
+        pageCache.Remove(page);
+        pageHost.Controls.Remove(control);
+        control.Dispose();
+    }
+
+    private void PrebuildPages()
+    {
+        var queue = new Queue<string>(new[] { "device", "diagnostics", "boost", "network", "ai", "security" });
+        var builder = new System.Windows.Forms.Timer { Interval = 250 };
+        builder.Tick += (_, _) =>
+        {
+            if (queue.Count == 0) { builder.Stop(); builder.Dispose(); return; }
+            var page = queue.Dequeue();
+            if (pageCache.ContainsKey(page)) return;
+            try
+            {
+                var flow = PageFlow();
+                flow.SuspendLayout();
+                switch (page)
+                {
+                    case "device": BuildDevice(flow); break;
+                    case "diagnostics": BuildDiagnostics(flow); break;
+                    case "boost": BuildBoost(flow); break;
+                    case "network": BuildNetwork(flow); break;
+                    case "ai": BuildAssistant(flow); break;
+                    default: BuildSecurity(flow); break;
+                }
+                flow.ResumeLayout(false);
+                flow.Visible = false;
+                pageHost?.Controls.Add(flow);
+                pageCache[page] = flow;
+            }
+            catch { }
+        };
+        builder.Start();
+    }
+
+    private TableLayoutPanel Card(string title)
+    {
+        var card = new TableLayoutPanel
+        {
+            Width = Math.Max(510, (pageHost?.ClientSize.Width ?? 920) - 34),
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowOnly,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = CardColor,
+            Padding = new Padding(26),
+            Margin = new Padding(0, 0, 0, 22),
+            RightToLeft = Loc.IsEnglish ? RightToLeft.No : RightToLeft.Yes
+        };
+        card.SizeChanged += (_, _) => UiGeometry.ApplyRoundedRegion(card, 16);
+        var hot = false;
+        card.MouseEnter += (_, _) => { hot = true; card.Invalidate(); };
+        card.MouseLeave += (_, _) => { hot = false; card.Invalidate(); };
+        card.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var face = new Rectangle(0, 0, card.Width - 1, card.Height - 1);
+            using (var outline = UiGeometry.RoundedPath(face, 16))
+            using (var brush = new LinearGradientBrush(face, ControlPaint.Light(CardColor, Dark ? 0.11f : 0.02f), CardColor, 90f))
+                g.FillPath(brush, outline);
+            using (var outline = UiGeometry.RoundedPath(face, 16))
+            using (var pen = new Pen(hot ? Color.FromArgb(165, accent) : (Dark ? Color.FromArgb(37, 51, 73) : Color.FromArgb(223, 230, 241)), hot ? 1.5f : 1f))
+                g.DrawPath(pen, outline);
+            using (var bar = new SolidBrush(accent))
+            using (var barPath = UiGeometry.RoundedPath(new Rectangle(Loc.IsEnglish ? 0 : card.Width - 4, 16, 4, Math.Max(26, card.Height - 32)), 2))
+                g.FillPath(bar, barPath);
+        };
+        card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var heading = new Label { Text = title, AutoSize = true, Font = new Font("Segoe UI", 16, FontStyle.Bold), ForeColor = MainText, Margin = new Padding(0, 0, 0, 16) };
+        var body = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = CardColor, Margin = new Padding(0), RightToLeft = Loc.IsEnglish ? RightToLeft.No : RightToLeft.Yes };
+        card.Controls.Add(heading, 0, 0);
+        card.Controls.Add(body, 0, 1);
+        foreach (Control child in card.Controls)
+        {
+            child.MouseEnter += (_, _) => { hot = true; card.Invalidate(); };
+            child.MouseLeave += (_, _) => { hot = false; card.Invalidate(); };
+        }
+        return card;
+    }
+
+    private static FlowLayoutPanel CardBody(TableLayoutPanel card) => (FlowLayoutPanel)card.GetControlFromPosition(0, 1)!;
+
+    private void AddContent(TableLayoutPanel card, Control control) => CardBody(card).Controls.Add(control);
+
+    private void AddParagraph(TableLayoutPanel card, string value) => AddContent(card, new Label
+    {
+        Text = value,
+        AutoSize = true,
+        MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 105), 0),
+        ForeColor = SecondaryText,
+        Font = new Font("Segoe UI", 12),
+        Margin = new Padding(0, 3, 0, 16),
+        RightToLeft = Loc.IsEnglish ? RightToLeft.No : RightToLeft.Yes
+    });
+
+    private FlowLayoutPanel ButtonRow() => new() { AutoSize = true, BackColor = CardColor, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0), Padding = new Padding(0) };
+
+    private Button Action(string title, Action action) => MakeButton(title, action, accent, Color.White);
+
+    private Button SecondaryAction(string title, Action action) => MakeButton(title, action, Dark ? Color.FromArgb(38, 52, 73) : Color.FromArgb(234, 240, 248), MainText);
+
+    private Button MakeButton(string title, Action action, Color fill, Color fore)
+    {
+        var primary = fill.ToArgb() == accent.ToArgb();
+        var button = new PillButton
+        {
+            Text = title,
+            AutoSize = true,
+            MinimumSize = new Size(168, 50),
+            Height = 50,
+            Margin = new Padding(0, 10, 10, 3),
+            Padding = new Padding(18, 0, 18, 0),
+            Primary = primary,
+            FillTop = primary ? ControlPaint.Light(fill, 0.16f) : fill,
+            FillBottom = fill,
+            TextColor = fore,
+            OutlineColor = primary ? Color.Transparent : (Dark ? Color.FromArgb(46, 62, 86) : Color.FromArgb(214, 224, 238))
+        };
+        button.Click += (_, _) => action();
+        return button;
+    }
+
+    private Control Metric(string title, Label value, string foot, string glyph)
+    {
+        var box = new Panel { Dock = DockStyle.Fill, Height = 168, BackColor = CardColor, Margin = new Padding(0, 0, 14, 0), Padding = new Padding(22) };
+        box.SizeChanged += (_, _) => UiGeometry.ApplyRoundedRegion(box, 16);
+        box.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var face = new Rectangle(0, 0, box.Width - 1, box.Height - 1);
+            using (var outline = UiGeometry.RoundedPath(face, 16))
+            using (var brush = new LinearGradientBrush(face, ControlPaint.Light(CardColor, Dark ? 0.12f : 0.02f), CardColor, 90f))
+                g.FillPath(brush, outline);
+            using (var outline = UiGeometry.RoundedPath(face, 16))
+            using (var pen = new Pen(Dark ? Color.FromArgb(37, 51, 73) : Color.FromArgb(223, 230, 241)))
+                g.DrawPath(pen, outline);
+        };
+        var titleLabel = new Label { Text = title, ForeColor = SecondaryText, Font = new Font("Segoe UI", 10, FontStyle.Bold), Dock = DockStyle.Top, Height = 29 };
+        var footLabel = new Label { Text = foot, ForeColor = SecondaryText, Font = new Font("Segoe UI", 9.5f), Dock = DockStyle.Bottom, Height = 28 };
+        var glyphLabel = new Label { Text = glyph, ForeColor = accent, Font = new Font("Segoe UI Symbol", 16, FontStyle.Bold), Dock = DockStyle.Right, Width = 35, TextAlign = ContentAlignment.TopRight };
+        value.Dock = DockStyle.Fill;
+        value.TextAlign = ContentAlignment.MiddleLeft;
+        box.Controls.Add(value);
+        box.Controls.Add(glyphLabel);
+        box.Controls.Add(titleLabel);
+        box.Controls.Add(footLabel);
+        return box;
+    }
+
+    private TextBox Report(string initial, int height = 410) => new()
+    {
+        Text = initial,
+        Width = Math.Max(480, (pageHost?.ClientSize.Width ?? 900) - 76),
+        Height = height,
+        Multiline = true,
+        ReadOnly = true,
+        WordWrap = true,
+        ScrollBars = ScrollBars.Vertical,
+        BackColor = Dark ? Color.FromArgb(13, 20, 33) : Color.FromArgb(248, 250, 253),
+        ForeColor = MainText,
+        BorderStyle = BorderStyle.FixedSingle,
+        Font = new Font("Segoe UI", 11.5f),
+        Margin = new Padding(0, 6, 0, 18),
+        RightToLeft = Loc.IsEnglish ? RightToLeft.No : RightToLeft.Yes
+    };
+
+    /// <summary>Runs a slow read off the UI thread and shows the rendered text when it is ready.</summary>
+    private async Task LoadReport(TextBox box, Func<string> render)
+    {
+        try
+        {
+            var result = await Task.Run(render);
+            if (!box.IsDisposed) box.Text = result;
+        }
+        catch (Exception ex)
+        {
+            if (!box.IsDisposed) box.Text = S.UnableToCompleteTheOperation + ex.Message;
+        }
+    }
+
+    private void RefreshLiveStats()
+    {
+        try
+        {
+            var metrics = services.Metrics.Read();
+            if (cpuNumber is { IsDisposed: false }) cpuNumber.Text = $"{metrics.CpuPercent:0}%";
+            if (ramNumber is { IsDisposed: false }) ramNumber.Text = $"{metrics.MemoryPercent:0}%";
+        }
+        catch { }
+    }
+
+    private void SetStatus(string message)
+    {
+        if (statusLabel != null) statusLabel.Text = message;
+    }
+
+    private void Error(string detail) => MessageBox.Show(detail, "GameLagDoctor", MessageBoxButtons.OK, MessageBoxIcon.Error);
+
+    private void OpenWhatsAppChat()
+    {
+        try
+        {
+            var number = services.Settings.WhatsAppNumber;
+            if (number.Length < 8)
+            {
+                if (MessageBox.Show(S.NoWhatsAppNumberIsSavedYet, "GameLagDoctor", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                number = PromptForWhatsAppNumber();
+                if (number.Length < 8) return;
+                services.Settings.WhatsAppNumber = number;
+            }
+            Process.Start(new ProcessStartInfo($"https://wa.me/{number}") { UseShellExecute = true });
+        }
+        catch (Exception ex) { Error(ex.Message); }
+    }
+
+    private string PromptForWhatsAppNumber()
+    {
+        using var dialog = new Form
+        {
+            Text = S.WhatsAppNumber,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            StartPosition = FormStartPosition.CenterParent,
+            MinimizeBox = false,
+            MaximizeBox = false,
+            ShowInTaskbar = false,
+            ClientSize = new Size(470, 178),
+            BackColor = Dark ? bg : lightBg,
+            ForeColor = MainText,
+            RightToLeft = Loc.IsEnglish ? RightToLeft.No : RightToLeft.Yes
+        };
+        var hint = new Label { Text = S.EnterTheNumberWithItsCountry, Bounds = new Rectangle(22, 18, 426, 44), ForeColor = SecondaryText };
+        var input = new TextBox { Bounds = new Rectangle(22, 64, 426, 30), Font = new Font("Segoe UI", 11.5f), Text = services.Settings.WhatsAppNumber };
+        var ok = new Button { Text = S.Save, DialogResult = DialogResult.OK, Bounds = new Rectangle(272, 116, 176, 42), FlatStyle = FlatStyle.Flat, BackColor = accent, ForeColor = Color.White, Font = new Font("Segoe UI", 10.5f, FontStyle.Bold) };
+        var cancel = new Button { Text = S.Cancel, DialogResult = DialogResult.Cancel, Bounds = new Rectangle(88, 116, 176, 42), FlatStyle = FlatStyle.Flat, BackColor = Dark ? Color.FromArgb(38, 52, 73) : Color.FromArgb(234, 240, 248), ForeColor = MainText, Font = new Font("Segoe UI", 10.5f) };
+        ok.FlatAppearance.BorderSize = 0;
+        cancel.FlatAppearance.BorderSize = 0;
+        dialog.Controls.AddRange(new Control[] { hint, input, ok, cancel });
+        dialog.AcceptButton = ok;
+        dialog.CancelButton = cancel;
+        return dialog.ShowDialog(this) == DialogResult.OK ? new string(input.Text.Where(char.IsDigit).ToArray()) : string.Empty;
+    }
+
+    private void PaintWhatsApp(Control control, Graphics g)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        const string label = "bisho_cs";
+        const int iconSize = 28;
+        const int gap = 12;
+        var flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.Left;
+        var textSize = TextRenderer.MeasureText(g, label, control.Font, Size.Empty, flags);
+        var total = textSize.Width + gap + iconSize;
+        var left = Math.Max(14, (control.ClientSize.Width - total) / 2);
+        var centreY = control.ClientSize.Height / 2;
+        TextRenderer.DrawText(g, label, control.Font, new Rectangle(left, 0, textSize.Width + 12, control.ClientSize.Height), control.ForeColor, flags);
+        var box = new Rectangle(left + textSize.Width + gap, centreY - iconSize / 2, iconSize, iconSize);
+        using (var badge = new SolidBrush(control.ForeColor)) g.FillEllipse(badge, box);
+        if (WhatsAppLogo.Value is { } logo)
+        {
+            var tint = control.BackColor;
+            var matrix = new System.Drawing.Imaging.ColorMatrix(new[]
+            {
+                new float[] { 0, 0, 0, 0, 0 },
+                new float[] { 0, 0, 0, 0, 0 },
+                new float[] { 0, 0, 0, 0, 0 },
+                new float[] { 0, 0, 0, 1, 0 },
+                new float[] { tint.R / 255f, tint.G / 255f, tint.B / 255f, 0, 1 }
+            });
+            using var attributes = new System.Drawing.Imaging.ImageAttributes();
+            attributes.SetColorMatrix(matrix);
+            attributes.SetWrapMode(WrapMode.TileFlipXY);
+            var inset = Rectangle.Inflate(box, -3, -3);
+            g.DrawImage(logo, inset, 0, 0, logo.Width, logo.Height, GraphicsUnit.Pixel, attributes);
+        }
+        else
+        {
+            using var pen = new Pen(control.BackColor, 1.8f);
+            g.DrawEllipse(pen, Rectangle.Inflate(box, -3, -3));
+        }
+    }
+
+    private static Icon? LoadAppIcon()
+    {
+        try
+        {
+            using var stream = typeof(MainForm).Assembly.GetManifestResourceStream("GameLagDoctor.app.ico");
+            return stream is null ? null : new Icon(stream);
+        }
+        catch { return null; }
+    }
+
+    private static Image? LoadWhatsAppLogo()
+    {
+        try
+        {
+            using var stream = typeof(MainForm).Assembly.GetManifestResourceStream("GameLagDoctor.whatsapp-logo.png");
+            return stream is null ? null : new Bitmap(stream);
+        }
+        catch { return null; }
+    }
+}

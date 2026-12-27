@@ -1,0 +1,60 @@
+using GameLagDoctor.Core;
+using GameLagDoctor.Core.Journal;
+using GameLagDoctor.Infrastructure;
+using GameLagDoctor.Services;
+
+namespace GameLagDoctor.Services;
+
+/// <summary>
+/// Builds the object graph once. Everything above the infrastructure layer receives its
+/// dependencies here instead of reaching for WMI, the registry or PowerShell itself.
+/// </summary>
+public sealed class AppServices
+{
+    public static AppServices Current { get; } = new();
+
+    public IRegistryStore Registry { get; }
+    public IProcessRunner Processes { get; }
+    public IPowerShellRunner PowerShell { get; }
+    public IWmiClient Wmi { get; }
+    public AppSettings Settings { get; }
+    public ChangeJournalService Journal { get; }
+    public SystemMetricsService Metrics { get; }
+    public HardwareDetailsService HardwareDetails { get; }
+    public HardwareInfoService Hardware { get; }
+    public ProcessCatalogService ProcessCatalog { get; }
+    public DiagnosticsService Diagnostics { get; }
+    public PowerPlanService PowerPlan { get; }
+    public ProcessPriorityService ProcessPriority { get; }
+    public NetworkTuningService Network { get; }
+    public PerformanceSessionService Performance { get; }
+    public AiAdvisorService Ai { get; }
+    public DefenderService Defender { get; }
+
+    private AppServices()
+    {
+        Registry = new RegistryStore();
+        Processes = new ProcessRunner();
+        PowerShell = new PowerShellRunner(Processes);
+        Wmi = new WmiClient();
+        Settings = new AppSettings(Registry);
+        Journal = new ChangeJournalService(AppPaths.JournalFile);
+        Metrics = new SystemMetricsService();
+        HardwareDetails = new HardwareDetailsService(PowerShell);
+        Hardware = new HardwareInfoService(Wmi, Registry, HardwareDetails, Metrics);
+        ProcessCatalog = new ProcessCatalogService();
+        Diagnostics = new DiagnosticsService(Wmi, PowerShell, Processes, ProcessCatalog, Metrics);
+        PowerPlan = new PowerPlanService(Processes, Journal);
+        ProcessPriority = new ProcessPriorityService(Registry, Journal);
+        Network = new NetworkTuningService(Registry, PowerShell, Processes, Journal);
+        Performance = new PerformanceSessionService(Journal, PowerPlan, ProcessPriority, Network);
+        Ai = new AiAdvisorService(Hardware, ProcessCatalog, Network);
+        Defender = new DefenderService(Processes);
+    }
+
+    /// <summary>Restores the saved language before the first window is built.</summary>
+    public void LoadPreferences()
+    {
+        LocalizationService.Current.LoadSaved(Settings.IsEnglish);
+    }
+}

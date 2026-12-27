@@ -1,0 +1,94 @@
+using System.Diagnostics;
+using GameLagDoctor.Core;
+using GameLagDoctor.Core.Journal;
+using GameLagDoctor.Models;
+
+namespace GameLagDoctor.Services;
+
+/// <summary>
+/// Runs one temporary performance session: power plan, CPU priority, network tweaks and the GPU
+/// preference. Everything it changes is in the journal, so Stop, the app exiting, or the next
+/// launch after a crash puts the machine back.
+/// </summary>
+public sealed class PerformanceSessionService
+{
+    private readonly ChangeJournalService journal;
+    private readonly PowerPlanService powerPlan;
+    private readonly ProcessPriorityService priority;
+    private readonly NetworkTuningService network;
+
+    private int? targetProcessId;
+    private long? targetStartedTicks;
+
+    public PerformanceSessionService(ChangeJournalService journal, PowerPlanService powerPlan, ProcessPriorityService priority, NetworkTuningService network)
+    {
+        this.journal = journal;
+        this.powerPlan = powerPlan;
+        this.priority = priority;
+        this.network = network;
+    }
+
+    /// <summary>Called at startup: adopts any session left behind by 1.9.1 and undoes a session that never ended cleanly.</summary>
+    public void RestorePending()
+    {
+        journal.ImportLegacySnapshots();
+        if (!journal.IsEmpty) Restore();
+    }
+
+    public void EnableBestPerformance() => powerPlan.EnableBestPerformance();
+
+    public int? CurrentCoreLimit() => powerPlan.CurrentCoreLimit();
+
+    public void SetCoreLimit(int? cores) => powerPlan.SetCoreLimit(cores);
+
+    public void ApplyCpuScheduling() => powerPlan.ApplyCpuScheduling();
+
+    public void RestoreCpuSchedulingNow() => powerPlan.RestoreCpuSchedulingNow();
+
+    public IReadOnlyList<OperationMessage> Apply(ProcessInfoItem target, bool preferGpu = true)
+    {
+        var messages = new List<OperationMessage>();
+        targetProcessId = target.Id;
+        try
+        {
+            using var process = Process.GetProcessById(target.Id);
+            targetStartedTicks = process.StartTime.ToUniversalTime().Ticks;
+        }
+        catch { targetStartedTicks = null; }
+
+        messages.AddRange(priority.Raise(target));
+
+        try { messages.AddRange(network.Apply(target.Path, true, true, true, true, true)); }
+        catch (Exception ex) { messages.Add(new OperationMessage(nameof(S.NetworkTuningWasSkipped), ex.Message)); }
+
+        if (preferGpu && priority.PreferHighPerformanceGpu(target.Path) is { } gpuMessage) messages.Add(gpuMessage);
+        return messages;
+    }
+
+    /// <summary>Undoes everything the session changed.</summary>
+    public void Restore()
+    {
+        journal.RestoreAll();
+        targetProcessId = null;
+        targetStartedTicks = null;
+    }
+
+    /// <summary>True when the game closed on its own and the settings were put back.</summary>
+    public bool CheckTargetExited()
+    {
+        if (targetProcessId is not int processId || targetStartedTicks is not long started) return false;
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            return process.StartTime.ToUniversalTime().Ticks != started && RestoreAndReport();
+        }
+        catch (ArgumentException) { return RestoreAndReport(); }
+        catch { return false; }
+    }
+
+    private bool RestoreAndReport()
+    {
+        Restore();
+        return true;
+    }
+}

@@ -15,9 +15,15 @@
     <Company>bisho_cs</Company>
     <Product>GameLagDoctor</Product>
     <Description>Windows diagnostics and game performance utility</Description>
+    <!-- Lets the project restore and build on a non-Windows machine; it has no effect on Windows. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <AnalysisLevel>latest</AnalysisLevel>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="whatsapp-logo.png" LogicalName="GameLagDoctor.whatsapp-logo.png" />
     <EmbeddedResource Include="app.ico" LogicalName="GameLagDoctor.app.ico" />
+    <EmbeddedResource Include="Resources\Strings_en.json" LogicalName="GameLagDoctor.Resources.Strings_en.json" />
+    <EmbeddedResource Include="Resources\Strings_ar.json" LogicalName="GameLagDoctor.Resources.Strings_ar.json" />
   </ItemGroup>
 </Project>
