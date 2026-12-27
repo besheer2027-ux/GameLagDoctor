@@ -447,7 +447,6 @@ public static class S
     public static string LatencyStart => Loc.T("LatencyStart");
     public static string LatencyStop => Loc.T("LatencyStop");
     public static string LatencyIdle => Loc.T("LatencyIdle");
-    public static string LatencyDpcLine => Loc.T("LatencyDpcLine");
     public static string LatencyDelayLine => Loc.T("LatencyDelayLine");
     public static string LatencyNoSamplesYet => Loc.T("LatencyNoSamplesYet");
     public static string LatencyCountersUnavailable => Loc.T("LatencyCountersUnavailable");
@@ -455,4 +454,22 @@ public static class S
     public static string LatencyVerdictQuiet => Loc.T("LatencyVerdictQuiet");
     public static string LatencyVerdictSome => Loc.T("LatencyVerdictSome");
     public static string LatencyVerdictHeavy => Loc.T("LatencyVerdictHeavy");
+    public static string LatencyDpcTimePart => Loc.T("LatencyDpcTimePart");
+    public static string LatencyInterruptTimePart => Loc.T("LatencyInterruptTimePart");
+    public static string LatencyDpcRatePart => Loc.T("LatencyDpcRatePart");
+    public static string LatencyInterruptRatePart => Loc.T("LatencyInterruptRatePart");
+    public static string LatencyWorstCorePart => Loc.T("LatencyWorstCorePart");
+    public static string LatencyProbeRunning => Loc.T("LatencyProbeRunning");
+    public static string LatencyProbeStopped => Loc.T("LatencyProbeStopped");
+    public static string LatencyProbeFailed => Loc.T("LatencyProbeFailed");
+    public static string LatencyAliveSamples => Loc.T("LatencyAliveSamples");
+    public static string LatencyAliveLastSample => Loc.T("LatencyAliveLastSample");
+    public static string LatencyAliveNoSampleYet => Loc.T("LatencyAliveNoSampleYet");
+    public static string LatencyTimerRaised => Loc.T("LatencyTimerRaised");
+    public static string LatencyTimerNotRaised => Loc.T("LatencyTimerNotRaised");
+    public static string LatencyCountersReading => Loc.T("LatencyCountersReading");
+    public static string LatencyCountersMissing => Loc.T("LatencyCountersMissing");
+    public static string LatencyTimerFailed => Loc.T("LatencyTimerFailed");
+    public static string LatencyShareValue => Loc.T("LatencyShareValue");
+    public static string LatencyShareUnknown => Loc.T("LatencyShareUnknown");
 }

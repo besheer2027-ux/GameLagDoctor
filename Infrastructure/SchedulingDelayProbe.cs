@@ -13,8 +13,10 @@ namespace GameLagDoctor.Infrastructure;
 /// duration of an individual DPC - only a kernel trace session can report that, and it does not
 /// pretend to.
 ///
-/// The timer resolution is raised for the life of the probe and put back when it stops, so the
-/// machine is left as it was found.
+/// Two things this class learned the hard way, both now reported instead of swallowed:
+/// the timer resolution must actually be raised (otherwise every "1 ms" sleep is really a 15.6 ms
+/// scheduler tick and the whole reading is nonsense), and the thread's own state must be visible,
+/// because a probe that is not running and a machine that is quiet look identical from outside.
 /// </summary>
 public sealed class SchedulingDelayProbe : IDisposable
 {
@@ -30,6 +32,10 @@ public sealed class SchedulingDelayProbe : IDisposable
 
     private Thread? thread;
     private volatile bool running;
+    private int generation;
+    private bool timerRaised;
+    private string? lastError;
+    private long lastSampleTicks;
     private SchedulingDelay current = SchedulingDelay.Empty;
 
     public SchedulingDelay Current
@@ -37,24 +43,60 @@ public sealed class SchedulingDelayProbe : IDisposable
         get { lock (gate) return current; }
     }
 
+    public ProbeState State
+    {
+        get
+        {
+            lock (gate)
+            {
+                var since = 0.0;
+                if (lastSampleTicks != 0)
+                {
+                    since = Math.Max(0, (Stopwatch.GetTimestamp() - lastSampleTicks) * 1000.0 / Stopwatch.Frequency / 1000.0);
+                }
+                return new ProbeState(running, timerRaised, lastSampleTicks != 0, since, lastError);
+            }
+        }
+    }
+
     public void Start()
     {
+        Thread? started;
+        int mine;
         lock (gate)
         {
             if (running) return;
             head = 0;
             count = 0;
             current = SchedulingDelay.Empty;
+            lastSampleTicks = 0;
+            lastError = null;
+            timerRaised = false;
+            generation++;
+            mine = generation;
             running = true;
-            // Normal priority on purpose: a game's own threads run at Normal too, so the delay
-            // measured here is the delay they would feel, and the probe does not jump the queue
-            // to make its own numbers look better.
-            thread = new Thread(Loop)
+            started = new Thread(() => Loop(mine))
             {
                 IsBackground = true,
                 Name = "GameLagDoctor scheduling delay"
             };
-            thread.Start();
+            thread = started;
+        }
+
+        try
+        {
+            // Normal priority on purpose: a game's own threads run at Normal too, so the delay
+            // measured here is the delay they would feel, and the probe does not jump the queue
+            // to make its own numbers look better.
+            started.Start();
+        }
+        catch (Exception ex)
+        {
+            lock (gate)
+            {
+                running = false;
+                lastError = ex.Message;
+            }
         }
     }
 
@@ -69,17 +111,25 @@ public sealed class SchedulingDelayProbe : IDisposable
             thread = null;
         }
         try { stopping?.Join(2000); } catch { }
-        lock (gate) current = SchedulingDelay.Empty;
+        // The last reading is kept: stopping the measurement should not wipe the numbers he
+        // just looked at.
     }
 
-    private void Loop()
+    private void Loop(int mine)
     {
-        try { TimeBeginPeriod(RequestMs); } catch { }
+        var raised = false;
         try
         {
+            raised = TimeBeginPeriod(RequestMs) == 0;
+            lock (gate)
+            {
+                timerRaised = raised;
+                if (!raised) lastError = "timeBeginPeriod";
+            }
+
             var frequency = (double)Stopwatch.Frequency;
             var nextPublish = Stopwatch.GetTimestamp() + (long)Stopwatch.Frequency;
-            while (running)
+            while (running && generation == mine)
             {
                 var start = Stopwatch.GetTimestamp();
                 Thread.Sleep(RequestMs);
@@ -90,6 +140,7 @@ public sealed class SchedulingDelayProbe : IDisposable
                 {
                     Add(end, (float)Math.Min(lateMs, 60000));
                     Trim(end, frequency);
+                    lastSampleTicks = end;
                 }
 
                 if (end >= nextPublish)
@@ -99,9 +150,26 @@ public sealed class SchedulingDelayProbe : IDisposable
                 }
             }
         }
+        catch (Exception ex)
+        {
+            lock (gate)
+            {
+                lastError = ex.GetType().Name + ": " + ex.Message;
+                running = false;
+            }
+        }
         finally
         {
-            try { TimeEndPeriod(RequestMs); } catch { }
+            if (raised)
+            {
+                try { TimeEndPeriod(RequestMs); } catch { }
+            }
+            lock (gate)
+            {
+                // If this loop died, say so: a dead probe must not look like a quiet machine,
+                // and it must not block the next Start.
+                if (generation == mine) running = false;
+            }
         }
     }
 
@@ -164,9 +232,11 @@ public sealed class SchedulingDelayProbe : IDisposable
 
     public void Dispose() => Stop();
 
-    [DllImport("winmm.dll")]
+    // winmm exports these in lower case; a DllImport named TimeBeginPeriod looks for exactly
+    // "TimeBeginPeriod" and throws, which is how this probe first failed silently.
+    [DllImport("winmm.dll", EntryPoint = "timeBeginPeriod", ExactSpelling = true)]
     private static extern uint TimeBeginPeriod(uint milliseconds);
 
-    [DllImport("winmm.dll")]
+    [DllImport("winmm.dll", EntryPoint = "timeEndPeriod", ExactSpelling = true)]
     private static extern uint TimeEndPeriod(uint milliseconds);
 }

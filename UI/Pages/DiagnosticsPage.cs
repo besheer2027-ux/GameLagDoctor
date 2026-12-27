@@ -12,7 +12,7 @@ public sealed partial class MainForm
     private Label? scanTimerLabel, scanStageLabel;
     private readonly System.Windows.Forms.Timer latencyTimer = new() { Interval = 1000 };
     private Button? latencyToggle;
-    private Label? latencyVerdictLabel, latencyDpcLabel, latencyDelayLabel, latencyNoteLabel;
+    private Label? latencyVerdictLabel, latencyDpcLabel, latencyDelayLabel, latencyNoteLabel, latencyAliveLabel;
     private bool? lastLatencyMeasuring;
     private bool latencyTimerHooked;
     private ProgressBar? scanProgressBar;
@@ -116,6 +116,8 @@ public sealed partial class MainForm
             Margin = new Padding(0, 2, 0, 8)
         };
         AddContent(latency, latencyVerdictLabel);
+        latencyAliveLabel = LatencyLine();
+        AddContent(latency, latencyAliveLabel);
         latencyDpcLabel = LatencyLine();
         AddContent(latency, latencyDpcLabel);
         latencyDelayLabel = LatencyLine();
@@ -190,11 +192,19 @@ public sealed partial class MainForm
                 _ => MainText
             };
         }
+
+        // The liveness line: proof that something is actually running, and which part of it is
+        // not. It is shown whenever measuring, and also after a failure so the reason stays.
+        if (latencyAliveLabel is not null)
+        {
+            latencyAliveLabel.Text = measuring || snapshot.Probe.Error is not null
+                ? DescribeProbeLine(snapshot)
+                : string.Empty;
+        }
+
         if (latencyDpcLabel is not null)
         {
-            latencyDpcLabel.Text = snapshot.Dpc.Available
-                ? Loc.Format(S.LatencyDpcLine, snapshot.Dpc.Total, snapshot.Dpc.InterruptTotal, snapshot.Dpc.DpcRate, snapshot.Dpc.InterruptsPerSecond, snapshot.Dpc.WorstCore, snapshot.Dpc.WorstCoreDpc)
-                : measuring ? S.LatencyCountersUnavailable : string.Empty;
+            latencyDpcLabel.Text = measuring ? DescribeDpcLine(snapshot.Dpc) : string.Empty;
         }
         if (latencyDelayLabel is not null)
         {
@@ -210,7 +220,10 @@ public sealed partial class MainForm
     {
         if (!snapshot.Measuring) return S.LatencyIdle;
         var delay = snapshot.Delay;
-        var share = snapshot.Dpc.Available ? snapshot.Dpc.Total + snapshot.Dpc.InterruptTotal : 0;
+        if (!delay.HasSamples) return S.LatencyNoSamplesYet;
+        if (!snapshot.Probe.TimerResolutionRaised) return S.LatencyTimerFailed;
+
+        var share = snapshot.Dpc.HasShare ? Loc.Format(S.LatencyShareValue, snapshot.Dpc.Share) : S.LatencyShareUnknown;
         return snapshot.Verdict switch
         {
             LatencyVerdictKind.HeavyInterference => Loc.Format(S.LatencyVerdictHeavy, delay.MaxMs, delay.Over10Ms, delay.WindowSeconds, share),
@@ -218,6 +231,35 @@ public sealed partial class MainForm
             LatencyVerdictKind.Quiet => Loc.Format(S.LatencyVerdictQuiet, delay.MaxMs, delay.WindowSeconds, share),
             _ => S.LatencyNotEnoughYet
         };
+    }
+
+    /// <summary>Probe thread state, samples collected and whether the counters were read - the "is it alive" line.</summary>
+    private static string DescribeProbeLine(LatencySnapshot snapshot)
+    {
+        var probe = snapshot.Probe;
+        var parts = new List<string>
+        {
+            probe.Running
+                ? S.LatencyProbeRunning
+                : probe.Error is not null ? Loc.Format(S.LatencyProbeFailed, probe.Error) : S.LatencyProbeStopped,
+            Loc.Format(S.LatencyAliveSamples, snapshot.Delay.Samples),
+            probe.HasSample ? Loc.Format(S.LatencyAliveLastSample, probe.SecondsSinceLastSample) : S.LatencyAliveNoSampleYet,
+            probe.TimerResolutionRaised ? S.LatencyTimerRaised : S.LatencyTimerNotRaised,
+            snapshot.Dpc.AnyAvailable ? S.LatencyCountersReading : S.LatencyCountersMissing
+        };
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>Only the parts of the DPC reading that Windows actually published.</summary>
+    private static string DescribeDpcLine(DpcReading dpc)
+    {
+        var parts = new List<string>();
+        if (dpc.DpcPercent is double dpcPercent) parts.Add(Loc.Format(S.LatencyDpcTimePart, dpcPercent));
+        if (dpc.InterruptPercent is double interruptPercent) parts.Add(Loc.Format(S.LatencyInterruptTimePart, interruptPercent));
+        if (dpc.DpcRate is double dpcRate) parts.Add(Loc.Format(S.LatencyDpcRatePart, dpcRate));
+        if (dpc.InterruptsPerSecond is double interrupts) parts.Add(Loc.Format(S.LatencyInterruptRatePart, interrupts));
+        if (dpc.WorstCoreDpc is double worst) parts.Add(Loc.Format(S.LatencyWorstCorePart, dpc.WorstCore, worst));
+        return parts.Count > 0 ? string.Join(" · ", parts) : S.LatencyCountersUnavailable;
     }
 
     private void UpdateScanClock()

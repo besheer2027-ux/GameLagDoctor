@@ -11,6 +11,10 @@ namespace GameLagDoctor.Infrastructure;
 /// set: on a multi-core machine "Processor" reports DPC time as if every core were one, which
 /// makes the figure useless. These are shares of processor time and event rates - how busy the
 /// machine is with deferred work - not the duration of any single DPC.
+///
+/// Each counter is added on its own and each read is reported on its own: if Windows does not
+/// publish one of them, the card shows that part as missing instead of printing a zero that
+/// would look like a quiet result.
 /// </summary>
 public sealed class DpcCounters : IDisposable
 {
@@ -24,10 +28,10 @@ public sealed class DpcCounters : IDisposable
     private const uint PdhNoData = 0x800007D5;
 
     private IntPtr query;
-    private IntPtr dpcTime;
-    private IntPtr interruptTime;
-    private IntPtr dpcRate;
-    private IntPtr interruptRate;
+    private IntPtr dpcTimeCounter;
+    private IntPtr interruptTimeCounter;
+    private IntPtr dpcRateCounter;
+    private IntPtr interruptRateCounter;
 
     public bool IsAvailable { get; private set; }
 
@@ -36,11 +40,13 @@ public sealed class DpcCounters : IDisposable
         try
         {
             if (PdhOpenQuery(null, IntPtr.Zero, out query) != 0) return;
-            var ok = PdhAddEnglishCounter(query, DpcTimePath, IntPtr.Zero, out dpcTime) == 0
-                     && PdhAddEnglishCounter(query, InterruptTimePath, IntPtr.Zero, out interruptTime) == 0
-                     && PdhAddEnglishCounter(query, DpcRatePath, IntPtr.Zero, out dpcRate) == 0
-                     && PdhAddEnglishCounter(query, InterruptRatePath, IntPtr.Zero, out interruptRate) == 0;
-            if (!ok)
+            if (PdhAddEnglishCounter(query, DpcTimePath, IntPtr.Zero, out dpcTimeCounter) != 0) dpcTimeCounter = IntPtr.Zero;
+            if (PdhAddEnglishCounter(query, InterruptTimePath, IntPtr.Zero, out interruptTimeCounter) != 0) interruptTimeCounter = IntPtr.Zero;
+            if (PdhAddEnglishCounter(query, DpcRatePath, IntPtr.Zero, out dpcRateCounter) != 0) dpcRateCounter = IntPtr.Zero;
+            if (PdhAddEnglishCounter(query, InterruptRatePath, IntPtr.Zero, out interruptRateCounter) != 0) interruptRateCounter = IntPtr.Zero;
+
+            if (dpcTimeCounter == IntPtr.Zero && interruptTimeCounter == IntPtr.Zero
+                && dpcRateCounter == IntPtr.Zero && interruptRateCounter == IntPtr.Zero)
             {
                 PdhCloseQuery(query);
                 query = IntPtr.Zero;
@@ -58,31 +64,40 @@ public sealed class DpcCounters : IDisposable
     /// <summary>One reading. Percentages are of total processor time across every core.</summary>
     public DpcReading Read()
     {
-        if (!IsAvailable) return DpcReading.Unavailable;
+        if (query == IntPtr.Zero) return DpcReading.Unavailable;
         try
         {
             if (PdhCollectQueryData(query) != 0) return DpcReading.Unavailable;
 
-            var dpc = ReadArray(dpcTime);
-            var interrupt = ReadArray(interruptTime);
-            if (dpc is null || interrupt is null) return DpcReading.Unavailable;
+            var dpc = dpcTimeCounter != IntPtr.Zero ? ReadArray(dpcTimeCounter) : null;
+            var interrupt = interruptTimeCounter != IntPtr.Zero ? ReadArray(interruptTimeCounter) : null;
 
+            double? dpcPercent = null;
+            if (dpc is not null && dpc.TryGetValue("_Total", out var dpcTotal)) dpcPercent = dpcTotal;
+
+            double? interruptPercent = null;
+            if (interrupt is not null && interrupt.TryGetValue("_Total", out var interruptTotal)) interruptPercent = interruptTotal;
+
+            double? worstShare = null;
             var worstCore = 0;
-            var worstShare = 0.0;
-            foreach (var pair in dpc)
+            if (dpc is not null)
             {
-                if (pair.Key == "_Total") continue;
-                if (pair.Value > worstShare) { worstShare = pair.Value; worstCore = ParseCoreIndex(pair.Key); }
+                foreach (var pair in dpc)
+                {
+                    if (pair.Key == "_Total") continue;
+                    if (worstShare is null || pair.Value > worstShare.Value)
+                    {
+                        worstShare = pair.Value;
+                        worstCore = ParseCoreIndex(pair.Key);
+                    }
+                }
             }
 
-            return new DpcReading(
-                Total: dpc.TryGetValue("_Total", out var dpcTotal) ? dpcTotal : 0,
-                InterruptTotal: interrupt.TryGetValue("_Total", out var interruptTotal) ? interruptTotal : 0,
-                WorstCore: worstCore,
-                WorstCoreDpc: worstShare,
-                DpcRate: ReadSingle(dpcRate),
-                InterruptsPerSecond: ReadSingle(interruptRate),
-                Available: true);
+            var dpcRate = dpcRateCounter != IntPtr.Zero ? ReadSingle(dpcRateCounter) : null;
+            var interruptRate = interruptRateCounter != IntPtr.Zero ? ReadSingle(interruptRateCounter) : null;
+
+            var any = dpcPercent is not null || interruptPercent is not null || dpcRate is not null || interruptRate is not null;
+            return new DpcReading(dpcPercent, interruptPercent, worstCore, worstShare, dpcRate, interruptRate, any);
         }
         catch
         {
@@ -129,10 +144,12 @@ public sealed class DpcCounters : IDisposable
         }
     }
 
-    private static double ReadSingle(IntPtr counter)
+    /// <summary>Null when the counter has no usable sample yet - which is not the same as zero.</summary>
+    private static double? ReadSingle(IntPtr counter)
     {
-        if (PdhGetFormattedCounterValue(counter, PdhFormatDouble, out _, out var value) != 0) return 0;
-        if (value.CStatus != 0) return 0;
+        if (PdhGetFormattedCounterValue(counter, PdhFormatDouble, out _, out var value) != 0) return null;
+        if (value.CStatus != 0) return null;
+        if (double.IsNaN(value.DoubleValue) || double.IsInfinity(value.DoubleValue)) return null;
         return value.DoubleValue < 0 ? 0 : value.DoubleValue;
     }
 
