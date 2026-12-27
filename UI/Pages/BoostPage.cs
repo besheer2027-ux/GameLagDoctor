@@ -7,6 +7,13 @@ namespace GameLagDoctor.UI;
 
 public sealed partial class MainForm
 {
+    private Label? sessionStateLabel;
+    private Button? sessionToggle;
+    private Action? sessionStateRefresh;
+
+    /// <summary>The green used for "this is running" on the performance session control.</summary>
+    private static readonly Color SessionOnColor = Color.FromArgb(46, 196, 138);
+
     private void BuildBoost(FlowLayoutPanel body)
     {
         var overclock = Card(S.DeviceSpecificTuningCheck);
@@ -102,9 +109,49 @@ public sealed partial class MainForm
         row.Controls.Add(SecondaryAction(S.CloseCheckedApps, () => CloseCheckedApps(list)));
         row.Controls.Add(Action(S.StartPerformanceSession, () => StartGameSession(list)));
         row.Controls.Add(SecondaryAction(S.StopAndRestore, StopGameSession));
+
+        // The session state, in the same shape as the network page: a green control while it runs,
+        // a grey one while it is off, and the same control starts and stops it.
+        var sessionStateRow = new FlowLayoutPanel { AutoSize = true, BackColor = CardColor, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 0, 0, 12) };
+        sessionStateLabel = new Label { AutoSize = true, Font = new Font("Segoe UI", 12.5f, FontStyle.Bold), Margin = new Padding(0, 9, 16, 0) };
+        sessionToggle = MakeButton(string.Empty, () => { }, SessionOnColor, Color.White);
+        sessionToggle.AutoSize = true;
+        sessionToggle.MinimumSize = new Size(190, 44);
+        sessionToggle.Margin = new Padding(0);
+        sessionStateRow.Controls.Add(sessionStateLabel);
+        sessionStateRow.Controls.Add(sessionToggle);
+
+        void RefreshSessionState()
+        {
+            if (sessionStateLabel is null || sessionToggle is null) return;
+            var active = services.Performance.IsActive;
+            sessionStateLabel.Text = active
+                ? Loc.Format(S.SessionStateOn, services.Performance.TargetName ?? string.Empty)
+                : S.SessionStateOff;
+            sessionStateLabel.ForeColor = active ? SessionOnColor : SecondaryText;
+            sessionToggle.Text = active ? S.StopAndRestore : S.StartPerformanceSession;
+            if (sessionToggle is PillButton pill)
+            {
+                pill.Primary = active;
+                pill.FillTop = active ? ControlPaint.Light(SessionOnColor, 0.16f) : (Dark ? Color.FromArgb(38, 52, 73) : Color.FromArgb(234, 240, 248));
+                pill.FillBottom = active ? SessionOnColor : (Dark ? Color.FromArgb(38, 52, 73) : Color.FromArgb(234, 240, 248));
+                pill.TextColor = active ? Color.White : MainText;
+                pill.OutlineColor = active ? Color.Transparent : (Dark ? Color.FromArgb(46, 62, 86) : Color.FromArgb(214, 224, 238));
+            }
+            sessionToggle.Invalidate();
+        }
+        sessionStateRefresh = RefreshSessionState;
+        sessionToggle.Click += (_, _) =>
+        {
+            if (services.Performance.IsActive) StopGameSession();
+            else StartGameSession(list);
+        };
+
+        AddContent(session, sessionStateRow);
         AddContent(session, list);
         AddContent(session, row);
         body.Controls.Add(session);
+        RefreshSessionState();
         RefreshProcessList(list);
     }
 
@@ -135,9 +182,11 @@ public sealed partial class MainForm
             services.Performance.EnableBestPerformance();
             var results = services.Performance.Apply(target, preferGpu: true);
             SetStatus(Loc.Format(S.PerformanceSessionActive, target.Name));
+            sessionStateRefresh?.Invoke();
             MessageBox.Show(string.Join(Environment.NewLine, results.Select(message => message.Render())), "GameLagDoctor", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception ex) { Error(ex.Message); }
+        sessionStateRefresh?.Invoke();
     }
 
     private void StopGameSession()
@@ -148,6 +197,7 @@ public sealed partial class MainForm
             SetStatus(S.PreviousPerformanceSettingsRestored);
         }
         catch (Exception ex) { Error(ex.Message); }
+        sessionStateRefresh?.Invoke();
     }
 
     private void RefreshProcessList(ListView list)

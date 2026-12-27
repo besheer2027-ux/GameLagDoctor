@@ -82,7 +82,11 @@ public sealed partial class MainForm : Form
             RefreshLiveStats();
             try
             {
-                if (services.Performance.CheckTargetExited()) SetStatus(S.GameClosedCPUPriorityAndPower);
+                if (services.Performance.CheckTargetExited())
+                {
+                    SetStatus(S.GameClosedCPUPriorityAndPower);
+                    sessionStateRefresh?.Invoke();
+                }
             }
             catch { }
         };
@@ -362,6 +366,7 @@ public sealed partial class MainForm : Form
         clock.Stop();
         if (switchMeter is { IsDisposed: false }) switchMeter.Text = "تنقل " + clock.ElapsedMilliseconds + " ms";
         if (page == "network") try { networkStateRefresh?.Invoke(); } catch { }
+        if (page == "boost") try { sessionStateRefresh?.Invoke(); } catch { }
     }
 
     private FlowLayoutPanel PageFlow() => new()

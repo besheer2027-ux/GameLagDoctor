@@ -388,4 +388,6 @@ public static class S
     public static string TheModelDeclinedThisQuestion => Loc.T("TheModelDeclinedThisQuestion");
     public static string GoogleRejectedTheRequest => Loc.T("GoogleRejectedTheRequest");
     public static string GoogleReturnedAnError => Loc.T("GoogleReturnedAnError");
+    public static string SessionStateOn => Loc.T("SessionStateOn");
+    public static string SessionStateOff => Loc.T("SessionStateOff");
 }

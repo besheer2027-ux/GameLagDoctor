@@ -379,5 +379,7 @@
   "AiContextNetwork": "Network: avg ping {0:0} ms, jitter {1:0} ms, loss {2:0.0}%",
   "TheModelDeclinedThisQuestion": "The model declined this question ({0}). Try asking it differently.",
   "GoogleRejectedTheRequest": "Google rejected the request. Try rephrasing the question. ({0})",
-  "GoogleReturnedAnError": "Google returned an error ({0}). Try again, and if it keeps happening remove the key and paste a new one."
+  "GoogleReturnedAnError": "Google returned an error ({0}). Try again, and if it keeps happening remove the key and paste a new one.",
+  "SessionStateOn": "●  Performance session is ON — {0}",
+  "SessionStateOff": "●  Performance session is OFF"
 }

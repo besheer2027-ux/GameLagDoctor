@@ -20,6 +20,12 @@ public sealed class PerformanceSessionService
     private int? targetProcessId;
     private long? targetStartedTicks;
 
+    /// <summary>True while a session this app started is still running, so the UI can show its state.</summary>
+    public bool IsActive => targetProcessId.HasValue;
+
+    /// <summary>The app the session was started for, for the state line.</summary>
+    public string? TargetName { get; private set; }
+
     public PerformanceSessionService(ChangeJournalService journal, PowerPlanService powerPlan, ProcessPriorityService priority, NetworkTuningService network)
     {
         this.journal = journal;
@@ -49,6 +55,7 @@ public sealed class PerformanceSessionService
     {
         var messages = new List<OperationMessage>();
         targetProcessId = target.Id;
+        TargetName = target.Name;
         try
         {
             using var process = Process.GetProcessById(target.Id);
@@ -71,6 +78,7 @@ public sealed class PerformanceSessionService
         journal.RestoreAll();
         targetProcessId = null;
         targetStartedTicks = null;
+        TargetName = null;
     }
 
     /// <summary>True when the game closed on its own and the settings were put back.</summary>
