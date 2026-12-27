@@ -9,6 +9,11 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        AppLog.Current.Trim();
+        AppLog.Current.Info($"start, version {typeof(AppLog).Assembly.GetName().Version}, {Environment.OSVersion.VersionString}, 64-bit process: {Environment.Is64BitProcess}");
+        AppLog.Current.InstallUnhandledHandlers((report, error) => MessageBox.Show(
+            Loc.Format(S.CrashBody, error.Message, report), S.CrashTitle, MessageBoxButtons.OK, MessageBoxIcon.Error));
+
         var services = AppServices.Current;
         services.LoadPreferences();
         AppTheme.Load(services.Settings.Theme);
@@ -27,7 +32,9 @@ internal static class Program
         {
             var background = new BackgroundContext();
             instance.ListenForShow(background.RequestWindow);
+            AppLog.Current.Info("running in the background");
             Application.Run(background);
+            AppLog.Current.Info("exit (background)");
             return;
         }
 
@@ -63,5 +70,6 @@ internal static class Program
         }
         splash.Close();
         Application.Run(main);
+        AppLog.Current.Info("exit");
     }
 }

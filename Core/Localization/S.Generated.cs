@@ -610,4 +610,6 @@ public static class S
     public static string BackgroundOpenWindow => Loc.T("BackgroundOpenWindow");
     public static string BackgroundExit => Loc.T("BackgroundExit");
     public static string BackgroundStillWatching => Loc.T("BackgroundStillWatching");
+    public static string CrashTitle => Loc.T("CrashTitle");
+    public static string CrashBody => Loc.T("CrashBody");
 }

@@ -55,6 +55,7 @@ public sealed class AutoApplyService
         if (profile.ShowOverlay)
             captureStarted = frames.Start(app.Id, app.Name, out _, out _);
 
+        Core.AppLog.Current.Info($"prepared {app.Name} (PID {app.Id}) from profile {profile.Name}");
         return new AutoApplyResult(profile, app.Name, app.Id, messages);
     }
 

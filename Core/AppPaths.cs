@@ -7,6 +7,9 @@ public static class AppPaths
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameLagDoctor");
 
     public static string JournalFile => Path.Combine(LocalFolder, "journal.json");
+
+    /// <summary>Daily logs and crash reports, so a problem he reports can be read afterwards.</summary>
+    public static string LogsFolder => Path.Combine(LocalFolder, "logs");
     public static string AiKeyFile => Path.Combine(LocalFolder, "ai-key.bin");
     public static string AiUsageFile => Path.Combine(LocalFolder, "ai-usage.json");
 
