@@ -102,6 +102,7 @@ public sealed partial class MainForm : Form
             liveTimer.Dispose(); motionTimer.Dispose(); uiTimer.Dispose(); monitorTimer.Dispose();
             try { services.Frames.Stop(); } catch { }
             try { services.Machine.Stop(); } catch { }
+            try { latencyTimer.Stop(); services.Latency.Stop(); } catch { }
             services.Performance.Restore();
         };
     }
@@ -385,6 +386,17 @@ public sealed partial class MainForm : Form
         else
         {
             try { services.Machine.Stop(); } catch { }
+        }
+
+        // The latency card only redraws while it is on screen; the measurement itself keeps
+        // running, because the point of it is to be measuring while he plays.
+        if (page == "diagnostics")
+        {
+            try { if (services.Latency.IsMeasuring) latencyTimer.Start(); RefreshLatency(); } catch { }
+        }
+        else
+        {
+            try { latencyTimer.Stop(); } catch { }
         }
     }
 

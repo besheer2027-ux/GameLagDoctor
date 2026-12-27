@@ -10,6 +10,11 @@ public sealed partial class MainForm
     private readonly System.Windows.Forms.Timer scanClock = new() { Interval = 1000 };
     private Stopwatch? activeScanWatch;
     private Label? scanTimerLabel, scanStageLabel;
+    private readonly System.Windows.Forms.Timer latencyTimer = new() { Interval = 1000 };
+    private Button? latencyToggle;
+    private Label? latencyVerdictLabel, latencyDpcLabel, latencyDelayLabel, latencyNoteLabel;
+    private bool? lastLatencyMeasuring;
+    private bool latencyTimerHooked;
     private ProgressBar? scanProgressBar;
     private TimeSpan expectedScanDuration = TimeSpan.FromMinutes(20);
 
@@ -88,7 +93,131 @@ public sealed partial class MainForm
         AddContent(card, deep);
         AddContent(card, scanInfo);
         body.Controls.Add(card);
+
+        var latency = Card(S.LatencyCardTitle);
+        AddParagraph(latency, S.LatencyIntro);
+
+        var latencyRow = new FlowLayoutPanel { AutoSize = true, BackColor = CardColor, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 0, 0, 10) };
+        latencyToggle = MakeButton(string.Empty, () => { }, SessionOnColor, Color.White);
+        latencyToggle.AutoSize = true;
+        latencyToggle.MinimumSize = new Size(190, 42);
+        latencyToggle.Margin = new Padding(0);
+        latencyToggle.Click += (_, _) => ToggleLatency();
+        latencyRow.Controls.Add(latencyToggle);
+        AddContent(latency, latencyRow);
+
+        latencyVerdictLabel = new Label
+        {
+            Text = "",
+            AutoSize = true,
+            Font = new Font("Segoe UI", 12, FontStyle.Bold),
+            ForeColor = MainText,
+            MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0),
+            Margin = new Padding(0, 2, 0, 8)
+        };
+        AddContent(latency, latencyVerdictLabel);
+        latencyDpcLabel = LatencyLine();
+        AddContent(latency, latencyDpcLabel);
+        latencyDelayLabel = LatencyLine();
+        AddContent(latency, latencyDelayLabel);
+        latencyNoteLabel = LatencyLine();
+        latencyNoteLabel.Text = S.LatencyLimit;
+        AddContent(latency, latencyNoteLabel);
+        body.Controls.Add(latency);
+
+        if (!latencyTimerHooked)
+        {
+            latencyTimer.Tick += (_, _) => { try { RefreshLatency(); } catch { } };
+            latencyTimerHooked = true;
+        }
+        RefreshLatency();
+
         body.Controls.Add(report);
+    }
+
+    private Label LatencyLine() => new()
+    {
+        Text = "",
+        AutoSize = true,
+        ForeColor = SecondaryText,
+        Font = new Font("Segoe UI", 10.5f),
+        MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0),
+        Margin = new Padding(0, 0, 0, 6)
+    };
+
+    private void ToggleLatency()
+    {
+        if (services.Latency.IsMeasuring)
+        {
+            services.Latency.Stop();
+            latencyTimer.Stop();
+        }
+        else
+        {
+            services.Latency.Start();
+            latencyTimer.Start();
+        }
+        RefreshLatency();
+    }
+
+    private void RefreshLatency()
+    {
+        var snapshot = services.Latency.Snapshot();
+        var measuring = snapshot.Measuring;
+
+        if (latencyToggle is not null)
+        {
+            latencyToggle.Text = measuring ? S.LatencyStop : S.LatencyStart;
+            if (latencyToggle is PillButton pill && lastLatencyMeasuring != measuring)
+            {
+                pill.Primary = measuring;
+                pill.FillTop = measuring ? ControlPaint.Light(SessionOnColor, 0.16f) : (Dark ? Color.FromArgb(38, 52, 73) : Color.FromArgb(234, 240, 248));
+                pill.FillBottom = measuring ? SessionOnColor : (Dark ? Color.FromArgb(38, 52, 73) : Color.FromArgb(234, 240, 248));
+                pill.TextColor = measuring ? Color.White : MainText;
+                pill.OutlineColor = measuring ? Color.Transparent : (Dark ? Color.FromArgb(46, 62, 86) : Color.FromArgb(214, 224, 238));
+                lastLatencyMeasuring = measuring;
+                latencyToggle.Invalidate();
+            }
+        }
+
+        if (latencyVerdictLabel is not null)
+        {
+            latencyVerdictLabel.Text = DescribeLatency(snapshot);
+            latencyVerdictLabel.ForeColor = snapshot.Verdict switch
+            {
+                LatencyVerdictKind.HeavyInterference => Color.FromArgb(226, 96, 92),
+                LatencyVerdictKind.SomeInterference => Color.FromArgb(226, 168, 78),
+                _ => MainText
+            };
+        }
+        if (latencyDpcLabel is not null)
+        {
+            latencyDpcLabel.Text = snapshot.Dpc.Available
+                ? Loc.Format(S.LatencyDpcLine, snapshot.Dpc.Total, snapshot.Dpc.InterruptTotal, snapshot.Dpc.DpcRate, snapshot.Dpc.InterruptsPerSecond, snapshot.Dpc.WorstCore, snapshot.Dpc.WorstCoreDpc)
+                : measuring ? S.LatencyCountersUnavailable : string.Empty;
+        }
+        if (latencyDelayLabel is not null)
+        {
+            var delay = snapshot.Delay;
+            latencyDelayLabel.Text = delay.HasSamples
+                ? Loc.Format(S.LatencyDelayLine, delay.MedianMs, delay.P95Ms, delay.P99Ms, delay.MaxMs, delay.Over5Ms, delay.Over10Ms, delay.Samples, delay.WindowSeconds)
+                : measuring ? S.LatencyNoSamplesYet : string.Empty;
+        }
+    }
+
+    /// <summary>The plain-language line, with the numbers it was read from still attached to it.</summary>
+    private static string DescribeLatency(LatencySnapshot snapshot)
+    {
+        if (!snapshot.Measuring) return S.LatencyIdle;
+        var delay = snapshot.Delay;
+        var share = snapshot.Dpc.Available ? snapshot.Dpc.Total + snapshot.Dpc.InterruptTotal : 0;
+        return snapshot.Verdict switch
+        {
+            LatencyVerdictKind.HeavyInterference => Loc.Format(S.LatencyVerdictHeavy, delay.MaxMs, delay.Over10Ms, delay.WindowSeconds, share),
+            LatencyVerdictKind.SomeInterference => Loc.Format(S.LatencyVerdictSome, delay.MaxMs, delay.Over5Ms, delay.WindowSeconds, share),
+            LatencyVerdictKind.Quiet => Loc.Format(S.LatencyVerdictQuiet, delay.MaxMs, delay.WindowSeconds, share),
+            _ => S.LatencyNotEnoughYet
+        };
     }
 
     private void UpdateScanClock()

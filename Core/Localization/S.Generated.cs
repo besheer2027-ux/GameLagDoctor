@@ -441,4 +441,18 @@ public static class S
     public static string ProcessMemoryEntry => Loc.T("ProcessMemoryEntry");
     public static string FpsFootPercentAndRaw => Loc.T("FpsFootPercentAndRaw");
     public static string FpsFootRawOnly => Loc.T("FpsFootRawOnly");
+    public static string LatencyCardTitle => Loc.T("LatencyCardTitle");
+    public static string LatencyIntro => Loc.T("LatencyIntro");
+    public static string LatencyLimit => Loc.T("LatencyLimit");
+    public static string LatencyStart => Loc.T("LatencyStart");
+    public static string LatencyStop => Loc.T("LatencyStop");
+    public static string LatencyIdle => Loc.T("LatencyIdle");
+    public static string LatencyDpcLine => Loc.T("LatencyDpcLine");
+    public static string LatencyDelayLine => Loc.T("LatencyDelayLine");
+    public static string LatencyNoSamplesYet => Loc.T("LatencyNoSamplesYet");
+    public static string LatencyCountersUnavailable => Loc.T("LatencyCountersUnavailable");
+    public static string LatencyNotEnoughYet => Loc.T("LatencyNotEnoughYet");
+    public static string LatencyVerdictQuiet => Loc.T("LatencyVerdictQuiet");
+    public static string LatencyVerdictSome => Loc.T("LatencyVerdictSome");
+    public static string LatencyVerdictHeavy => Loc.T("LatencyVerdictHeavy");
 }

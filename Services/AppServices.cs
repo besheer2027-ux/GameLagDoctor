@@ -33,6 +33,7 @@ public sealed class AppServices
     public FrameCaptureService Frames { get; }
     public DisplayRefreshService Display { get; }
     public ProcessActivityService Machine { get; }
+    public LatencyService Latency { get; }
 
     private AppServices()
     {
@@ -56,6 +57,7 @@ public sealed class AppServices
         Frames = new FrameCaptureService(Processes, Metrics);
         Display = new DisplayRefreshService(new DisplayRefreshReader());
         Machine = new ProcessActivityService();
+        Latency = new LatencyService();
     }
 
     /// <summary>Restores the saved language before the first window is built.</summary>

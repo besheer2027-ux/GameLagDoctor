@@ -432,5 +432,19 @@
   "ProcessCpuEntry": "{0} {1:0.0}%",
   "ProcessMemoryEntry": "{0} {1}",
   "FpsFootPercentAndRaw": "{0:0}% of {1} Hz · measured {2} over the last second",
-  "FpsFootRawOnly": "measured {0} over the last second"
+  "FpsFootRawOnly": "measured {0} over the last second",
+  "LatencyCardTitle": "DPC and interrupt latency",
+  "LatencyIntro": "Stutter with no obvious cause is usually the processor being taken away for a moment by a driver's deferred work. Two things are measured here: how much processor time the machine spends in DPCs and interrupts, and how late a thread that asked for 1 ms was actually released. Both are read from Windows itself. Nothing is installed, no driver is added, and nothing is changed.",
+  "LatencyLimit": "What this cannot tell you: which driver did it. Windows only reports that per driver through a kernel trace session, so this shows the machine-wide load and the real delay, and says so instead of guessing a name.",
+  "LatencyStart": "Start measuring",
+  "LatencyStop": "Stop measuring",
+  "LatencyIdle": "Not measuring. Start it, then play, then read the numbers.",
+  "LatencyDpcLine": "DPC time {0:0.0}% · interrupt time {1:0.0}% · DPCs {2:0}/s · interrupts {3:0}/s · busiest core {4} at {5:0.0}%",
+  "LatencyDelayLine": "A 1 ms wait came back late by: median {0:0.0} ms · 95% {1:0.0} ms · 99% {2:0.0} ms · worst {3:0.0} ms · over 5 ms {4} times · over 10 ms {5} times · {6} samples over {7:0} s",
+  "LatencyNoSamplesYet": "Reading the first samples…",
+  "LatencyCountersUnavailable": "Windows did not expose the DPC counters on this machine, so only the delay measurement is shown.",
+  "LatencyNotEnoughYet": "Not enough readings yet. Give it a few seconds.",
+  "LatencyVerdictQuiet": "Quiet: nothing here would cause stutter. Worst delay {0:0.0} ms in the last {1:0} s, and DPC plus interrupt load is {2:0.0}% of the machine.",
+  "LatencyVerdictSome": "Some interference: a thread was held up to {0:0.0} ms longer than it asked, {1} times over 5 ms in the last {2:0} s. DPC plus interrupt load {3:0.0}%. A game could hitch now and then.",
+  "LatencyVerdictHeavy": "Heavy interference: a thread was held up to {0:0.0} ms longer than it asked, {1} times over 10 ms in the last {2:0} s. DPC plus interrupt load {3:0.0}%. This is enough to cause visible stutter."
 }
