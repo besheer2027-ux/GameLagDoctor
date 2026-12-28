@@ -40,6 +40,7 @@ public sealed class AppServices
     public GameProfileService Profiles { get; }
     public StartupRegistrationService Startup { get; }
     public AutoApplyService AutoApply { get; }
+    public SessionTimerService SessionTimer { get; }
     public UpdateService Updates { get; }
 
     private AppServices()
@@ -69,8 +70,9 @@ public sealed class AppServices
         Benchmark = new SessionBenchmarkService(Frames);
         Background = new BackgroundLoadService(Wmi, PowerShell, Journal);
         Profiles = new GameProfileService(AppPaths.ProfilesFile);
-        Startup = new StartupRegistrationService(Registry);
+        Startup = new StartupRegistrationService(Processes);
         AutoApply = new AutoApplyService(Profiles, Performance, Frames);
+        SessionTimer = new SessionTimerService(Performance, Settings);
         Updates = new UpdateService();
     }
 

@@ -181,8 +181,9 @@ public sealed class NetworkTuningService : IChangeRestorer
 
         if (nicPower && !journal.Contains(ChangeKind.AdapterPower, AdapterPowerTarget, null))
         {
-            powerShell.RunDetached("Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' } | ForEach-Object { try { Disable-NetAdapterPowerManagement -Name $_.Name -NoRestart -ErrorAction Stop } catch { } }");
+            // Recorded first: if the action half-runs, the entry that puts it back already exists.
             journal.Record(new JournalEntry { Kind = ChangeKind.AdapterPower, Target = AdapterPowerTarget, Existed = true });
+            powerShell.RunDetached("Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' } | ForEach-Object { try { Disable-NetAdapterPowerManagement -Name $_.Name -NoRestart -ErrorAction Stop } catch { } }");
             messages.Add(new OperationMessage(nameof(S.AdapterPowerSavingIsTurnedOff)));
         }
 
@@ -211,8 +212,8 @@ public sealed class NetworkTuningService : IChangeRestorer
             else
             {
                 var safe = gameExe!.Replace("'", "''");
-                powerShell.RunDetached("Remove-NetQoSPolicy -Name '" + QosPolicyName + "' -ErrorAction SilentlyContinue; New-NetQoSPolicy -Name '" + QosPolicyName + "' -AppPathNameMatchCondition '" + safe + "' -DSCPAction 46 -NetworkProfile All");
                 journal.Record(new JournalEntry { Kind = ChangeKind.QosPolicy, Target = QosPolicyName, Existed = true });
+                powerShell.RunDetached("Remove-NetQoSPolicy -Name '" + QosPolicyName + "' -ErrorAction SilentlyContinue; New-NetQoSPolicy -Name '" + QosPolicyName + "' -AppPathNameMatchCondition '" + safe + "' -DSCPAction 46 -NetworkProfile All");
                 messages.Add(new OperationMessage(nameof(S.TheGameSTrafficIsMarked)));
             }
         }

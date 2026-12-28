@@ -51,7 +51,7 @@ GameLagDoctor is a Windows desktop utility for checking hardware and system heal
 
 **[Download the latest release](https://github.com/besheer2027-ux/GameLagDoctor/releases/latest)** - one ZIP, no GitHub account needed.
 
-1. Open the Releases page and download `GameLagDoctor-win64.zip`.
+1. Open the Releases page and download the ZIP for the newest version, for example `GameLagDoctor-win64-1.9.1.zip`.
 2. Extract the ZIP to any folder you can write to, for example `C:\Users\<you>\GameLagDoctor`.
 3. Run `GameLagDoctor.exe`. Windows asks for administrator permission, because the diagnostics need it. The app is not code-signed yet, so SmartScreen may warn you the first time; choose **More info** then **Run anyway**.
 
@@ -61,7 +61,9 @@ GameLagDoctor is a Windows desktop utility for checking hardware and system heal
 
 - a per-user install by default, with no administrator prompt, and an optional machine-wide install;
 - no runtime download: the payload is the self-contained build, so setup works offline on a machine with no .NET installed;
-- an uninstall that restores everything the app could have left applied, and removes the start-with-Windows entry.
+- an uninstall that asks the app to restore everything it could have left applied, and tells you if anything could not be put back.
+
+The app itself requires administrator, because the diagnostics and the performance session need it, so it asks for elevation every time it starts even in a per-user install. Start with Windows is switched on in the app's Background card, not in setup: it is a per-user scheduled task with highest privileges, which needs the elevation only the app has, and it starts silently at sign-in rather than raising a permission prompt.
 
 Build the payload first with `./build-release.ps1`, then compile the script with Inno Setup, pointing it at the published folder.
 
@@ -119,7 +121,7 @@ Everything is under `%LOCALAPPDATA%\GameLagDoctor`:
 | `logs\crash-<date>.txt` | A crash report with version, Windows build, framework, stack and the end of the log. |
 | `ai-key.bin`, `ai-usage.json` | The AI assistant key and today's usage count, if you use the assistant. |
 
-Preferences that 1.9.1 already stored stay in `HKCU\Software\GameLagDoctor`, so upgrading keeps your language, theme and saved contact number. The optional start-with-Windows entry is a single value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, created and removed only by its own checkbox or by the uninstaller.
+Preferences that 1.9.1 already stored stay in `HKCU\Software\GameLagDoctor`, so upgrading keeps your language, theme and saved contact number. The optional start-with-Windows entry is one per-user scheduled task named `GameLagDoctor background`, run at sign-in with highest privileges; only its own checkbox creates and removes it.
 
 ## Privacy and safety
 
@@ -170,7 +172,7 @@ GameLagDoctor برنامج لويندوز بيساعدك تتابع استهلا
 - **المراقبة المباشرة:** FPS حقيقي من أداة PresentMon بتاعة إنتل، مع أقل 1% وأقل 0.1% ومتوسط وأوحش زمن إطار، ورسم بياني بمقياس معدل تحديث شاشتك الحقيقي، وتحديد مصدر الحد (كرت الشاشة أو المعالج) بالأرقام اللي اتبنى عليها.
 - **أداء الألعاب:** جلسة مؤقتة لخطة الطاقة وأولوية البرنامج، مع مؤقت اختياري واسترجاع كل الإعدادات عند الإيقاف أو إغلاق اللعبة أو البرنامج. وفيه قياس قبل وبعد على نفس اللعبة، وبيقول الفرق الحقيقي حتى لو كان صفر.
 - **إيه اللي بينافس الجهاز:** أكتر البرامج استهلاكًا للمعالج والقرص دلوقتي بأرقام حقيقية. خدمة ويندوز ممكن تتوقف للجلسة وترجع بعدها، وبرامجك بتتعرض بس وعمرها ما تتلمس.
-- **بروفايلات الألعاب:** احفظ اللعبة مرة واحدة، وأول ما تفتح البرنامج يجهّزها أوتوماتيك ويرجّع كل حاجة لما تقفل.
+- **بروفايلات الألعاب:** احفظ اللعبة مرة واحدة، وأول ما تفتح اللعبة البرنامج يجهّزها أوتوماتيك ويرجّع كل حاجة لما تقفل.
 - **الأوفرلاي:** بانل صغير فوق اللعبة فيه الأرقام اللي تختارها، بيتسحب وبيتذكر مكانه على كل شاشة، والكليكات بتعديه وهو مقفول.
 - **المراقب في الخلفية:** نفس المراقب من غير نافذة، بأيقونة في التراي واختيار البدء مع ويندوز، عشان يجهّز ألعابك من غير ما تفتح البرنامج.
 - **الحماية:** تشغيل فحص سريع أو كامل باستخدام Microsoft Defender الموجود في ويندوز.
@@ -189,13 +191,13 @@ GameLagDoctor برنامج لويندوز بيساعدك تتابع استهلا
 
 **[نزّل أحدث إصدار من هنا](https://github.com/besheer2027-ux/GameLagDoctor/releases/latest)** - ملف ZIP واحد، ومش محتاج حساب GitHub.
 
-1. افتح صفحة Releases ونزّل `GameLagDoctor-win64.zip`.
+1. افتح صفحة Releases ونزّل ملف الـ ZIP لأحدث نسخة، مثلًا `GameLagDoctor-win64-1.9.1.zip`.
 2. فك الضغط في أي فولدر تقدر تكتب فيه، مثلًا `C:\Users\<اسمك>\GameLagDoctor`.
 3. شغّل `GameLagDoctor.exe`. ويندوز هيطلب صلاحية مسؤول لأن الفحوصات محتاجاها. البرنامج لسه مش موقّع بشهادة، فممكن SmartScreen يحذّرك أول مرة؛ اختار **More info** وبعدها **Run anyway**.
 
 ### المثبّت
 
-ملف `installer/GameLagDoctor.iss` بيبني مثبّت بـ Inno Setup 6: تثبيت للمستخدم الحالي بشكل افتراضي من غير طلب صلاحية مسؤول، واختيار تثبيت لكل الجهاز لو حبيت، ومن غير أي تنزيل لوقت التثبيت، وإلغاء التثبيت بيرجّع كل حاجة البرنامج ممكن يكون طبقها.
+ملف `installer/GameLagDoctor.iss` بيبني مثبّت بـ Inno Setup 6: تثبيت للمستخدم الحالي بشكل افتراضي، واختيار تثبيت لكل الجهاز لو حبيت، ومن غير أي تنزيل لوقت التثبيت، وإلغاء التثبيت بيطلب من البرنامج يرجّع كل حاجة ممكن يكون طبقها وبيقوله لو فيه حاجة مرجعتش. البرنامج نفسه محتاج صلاحية مسؤول عشان الفحوصات وجلسة الأداء، فهيطلبها كل مرة تفتحه حتى لو التثبيت للمستخدم. البدء مع ويندوز بيتشغل من كارت الخلفية جوه البرنامج، مش من المثبّت: هو scheduled task للمستخدم بأعلى صلاحيات، وبيبدأ من غير أي طلب صلاحية.
 
 ### عايز أحدث نسخة قبل ما تنزل كإصدار؟
 
@@ -221,7 +223,7 @@ cd GameLagDoctor
 
 ### ملفات البرنامج
 
-كلها في `%LOCALAPPDATA%\GameLagDoctor`: السجل `journal.json`، وبروفايلات الألعاب `profiles.json`، وإعدادات الأوفرلاي `overlay.json`، والسجلات وتقارير الانهيار في فولدر `logs`. إعدادات اللغة والمظهر والرقم المحفوظ فضلت في `HKCU\Software\GameLagDoctor` زي النسخة 1.9.1.
+كلها في `%LOCALAPPDATA%\GameLagDoctor`: السجل `journal.json`، وبروفايلات الألعاب `profiles.json`، وإعدادات الأوفرلاي `overlay.json`، والسجلات وتقارير الانهيار في فولدر `logs`. إعدادات اللغة والمظهر والرقم المحفوظ فضلت في `HKCU\Software\GameLagDoctor` زي النسخة 1.9.1. البدء مع ويندوز هو scheduled task واحد اسمه `GameLagDoctor background` بيشتغل عند تسجيل الدخول بأعلى صلاحيات، والـ checkbox بتاعته بس اللي بتعمله وبتشيله.
 
 ### الخصوصية والأمان
 

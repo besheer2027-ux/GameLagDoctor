@@ -176,7 +176,10 @@ public sealed class AiAdvisorService
         foreach (var model in new[] { PrimaryModel }.Concat(FallbackModels))
         {
             using var request = new HttpRequestMessage(HttpMethod.Post,
-                $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={Uri.EscapeDataString(key!)}");
+                $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent");
+            // The key goes in a header, never in the URL: a URL can end up in an exception message,
+            // a log line or a crash report, and the key would travel with it.
+            request.Headers.TryAddWithoutValidation("x-goog-api-key", key);
             request.Content = new StringContent(body, Encoding.UTF8, "application/json");
             HttpResponseMessage response;
             try { response = await Http.SendAsync(request, token).ConfigureAwait(false); }

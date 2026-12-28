@@ -17,6 +17,13 @@ public sealed class AppSettings
         set => registry.WriteString(RegistryHive.CurrentUser, Root, "Language", value ? "en-US" : "ar-EG");
     }
 
+    /// <summary>Whether a session stops itself when its timer ends. Read by the background watcher too.</summary>
+    public bool StopSessionAutomatically
+    {
+        get => registry.ReadString(RegistryHive.CurrentUser, Root, "StopAutomatically") != "no";
+        set => registry.WriteString(RegistryHive.CurrentUser, Root, "StopAutomatically", value ? "yes" : "no");
+    }
+
     public string Theme
     {
         get => registry.ReadString(RegistryHive.CurrentUser, Root, "Theme") ?? "dark";

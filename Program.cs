@@ -20,12 +20,7 @@ internal static class Program
         // so removing the app never leaves a power plan, a priority or a paused service behind.
         if (args.Any(argument => argument.Equals("--restore-all", StringComparison.OrdinalIgnoreCase)))
         {
-            try
-            {
-                services.Performance.RestorePending();
-                AppLog.Current.Info("restore-all: everything in the journal was put back");
-            }
-            catch (Exception error) { AppLog.Current.Error("restore-all failed", error); }
+            RestoreEverything(services);
             return;
         }
 
@@ -42,10 +37,21 @@ internal static class Program
             return;
         }
 
+        // A session that a crash or a forced shutdown left applied is put back once, here, before
+        // either window exists. Doing it from the window would undo a live session every time the
+        // window is opened from the tray.
+        var leftBehind = services.Performance.RestorePending();
+        if (leftBehind > 0)
+            AppLog.Current.Warn($"startup restore left {leftBehind} settings that could not be put back; they stay in the journal");
+
+        // The overlay exists from startup in both modes, so its two hotkeys work before it is ever
+        // shown, and a panel he left on comes back on.
+        OverlayHost.Current.EnsureCreated();
+
         if (args.Any(argument => argument.Equals(StartupRegistrationService.BackgroundArgument, StringComparison.OrdinalIgnoreCase)))
         {
             var background = new BackgroundContext();
-            instance.ListenForShow(background.RequestWindow);
+            instance.Listen(background.RequestWindow, background.RequestExitWithoutRestore);
             AppLog.Current.Info("running in the background");
             Application.Run(background);
             AppLog.Current.Info("exit (background)");
@@ -63,19 +69,33 @@ internal static class Program
 
         var main = new MainForm { Opacity = 0 };
         main.Show();
-        instance.ListenForShow(() =>
-        {
-            try
+        instance.Listen(
+            () =>
             {
-                main.BeginInvoke((Action)(() =>
+                try
                 {
-                    main.Show();
-                    if (main.WindowState == FormWindowState.Minimized) main.WindowState = FormWindowState.Normal;
-                    main.Activate();
-                }));
-            }
-            catch { }
-        });
+                    main.BeginInvoke((Action)(() =>
+                    {
+                        main.Show();
+                        if (main.WindowState == FormWindowState.Minimized) main.WindowState = FormWindowState.Normal;
+                        main.Activate();
+                    }));
+                }
+                catch { }
+            },
+            () =>
+            {
+                // Another copy is restoring the journal; this one stops without touching it.
+                try
+                {
+                    main.BeginInvoke((Action)(() =>
+                    {
+                        main.SkipRestoreOnClose = true;
+                        main.Close();
+                    }));
+                }
+                catch { }
+            });
         for (var step = 0; step <= 12; step++)
         {
             main.Opacity = step / 12.0;
@@ -85,5 +105,47 @@ internal static class Program
         splash.Close();
         Application.Run(main);
         AppLog.Current.Info("exit");
+    }
+
+    /// <summary>
+    /// Restores the whole journal and exits. The exit code says what happened, because the
+    /// uninstaller cannot read a log: 0 means everything was put back, 1 means some settings
+    /// could not be and are still in the journal, 2 means the restore itself failed.
+    /// </summary>
+    private static void RestoreEverything(AppServices services)
+    {
+        try
+        {
+            // The running copy must stop first: two processes restoring the same journal would
+            // each work from their own copy of it.
+            using var instance = new SingleInstance();
+            if (!instance.IsFirst)
+            {
+                SingleInstance.SignalExit();
+                if (!instance.TryTakeOver(TimeSpan.FromSeconds(15)))
+                {
+                    AppLog.Current.Warn("restore-all: another copy of the app is still running, so nothing was changed");
+                    Environment.ExitCode = 2;
+                    return;
+                }
+            }
+
+            var remaining = services.Performance.RestorePending();
+            if (remaining == 0)
+            {
+                AppLog.Current.Info("restore-all: everything in the journal was put back");
+                Environment.ExitCode = 0;
+            }
+            else
+            {
+                AppLog.Current.Warn($"restore-all: {remaining} settings could not be put back and stay in the journal");
+                Environment.ExitCode = 1;
+            }
+        }
+        catch (Exception error)
+        {
+            AppLog.Current.Error("restore-all failed", error);
+            Environment.ExitCode = 2;
+        }
     }
 }

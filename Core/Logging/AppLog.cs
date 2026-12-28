@@ -12,6 +12,7 @@ public sealed class AppLog
     private readonly object gate = new();
     private readonly string folder;
     private const int FilesToKeep = 7;
+    private const int CrashReportsToKeep = 10;
 
     public static AppLog Current { get; } = new(AppPaths.LogsFolder);
 
@@ -77,6 +78,7 @@ public sealed class AppLog
                 .AppendLine("Recent log:")
                 .AppendLine(ReadTail(80));
             File.WriteAllText(path, report.ToString());
+            TrimCrashReports();
             return path;
         }
         catch { return null; }
@@ -119,6 +121,19 @@ public sealed class AppLog
         Error($"unhandled failure on the {source}", error);
         var path = WriteCrashReport(source, error);
         try { tell?.Invoke(path ?? "(report could not be written)", error); } catch { }
+    }
+
+    /// <summary>Keeps the newest crash reports and deletes the rest, so a crash loop cannot fill the disk.</summary>
+    private void TrimCrashReports()
+    {
+        try
+        {
+            var old = Directory.GetFiles(folder, "crash-*.txt")
+                .OrderByDescending(path => path, StringComparer.Ordinal)
+                .Skip(CrashReportsToKeep);
+            foreach (var path in old) { try { File.Delete(path); } catch { } }
+        }
+        catch { }
     }
 
     /// <summary>Keeps the log folder small: today plus a week of history.</summary>

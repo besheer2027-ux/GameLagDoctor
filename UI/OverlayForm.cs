@@ -251,7 +251,7 @@ public sealed class OverlayForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        ApplyOpacity(88);
+        // Opacity comes from the saved settings, applied by OverlayService; nothing is hard-coded here.
         var showHide = RegisterHotKey(Handle, ShowHideHotkeyId, ModControl | ModAlt | ModNoRepeat, (int)Keys.O);
         var lockToggle = RegisterHotKey(Handle, LockHotkeyId, ModControl | ModAlt | ModNoRepeat, (int)Keys.M);
         hotkeysRegistered = showHide && lockToggle;

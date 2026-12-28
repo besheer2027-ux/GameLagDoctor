@@ -31,6 +31,12 @@ public sealed class JournalEntry
     public string? PreviousValue { get; set; }
     public string? AppliedValue { get; set; }
     public JournalValueKind ValueKind { get; set; } = JournalValueKind.DWord;
+
+    /// <summary>
+    /// The session that created this entry. A game session restores only its own entries, so
+    /// closing a game never undoes a setting he changed by hand.
+    /// </summary>
+    public string? Session { get; set; }
     public DateTimeOffset RecordedAt { get; set; } = DateTimeOffset.UtcNow;
 
     public bool Matches(ChangeKind kind, string target, string? name) =>

@@ -20,6 +20,7 @@ public sealed class PerformanceSessionService
 
     private int? targetProcessId;
     private long? targetStartedTicks;
+    private string? activeSession;
 
     /// <summary>True while a session this app started is still running, so the UI can show its state.</summary>
     public bool IsActive => targetProcessId.HasValue;
@@ -74,12 +75,21 @@ public sealed class PerformanceSessionService
     /// <summary>The process the running session belongs to, when the Live Monitor wants to follow it.</summary>
     public int? TargetProcessId => targetProcessId;
 
-    /// <summary>Called at startup: adopts any session left behind by 1.9.1 and undoes a session that never ended cleanly.</summary>
-    public void RestorePending()
+    /// <summary>
+    /// Called once at startup, before either window exists: adopts any session left behind by
+    /// 1.9.1 and undoes a session that never ended cleanly. Returns how many settings could not be
+    /// put back, so the caller can say so instead of claiming success.
+    /// </summary>
+    public int RestorePending()
     {
         journal.ImportLegacySnapshots();
-        if (!journal.IsEmpty) Restore();
+        if (journal.IsEmpty) return 0;
+        journal.RestoreAll();
+        return journal.Count;
     }
+
+    /// <summary>Settings still in the journal, meaning they are applied or could not be put back.</summary>
+    public int PendingChanges => journal.Count;
 
     public void EnableBestPerformance() => powerPlan.EnableBestPerformance();
 
@@ -97,6 +107,15 @@ public sealed class PerformanceSessionService
         SetTimer(duration);
         targetProcessId = target.Id;
         TargetName = target.Name;
+        // Everything recorded from here to the end of the apply belongs to this session.
+        activeSession = "session-" + Guid.NewGuid().ToString("n");
+        journal.ActiveSession = activeSession;
+        try { return ApplyCore(target, preferGpu, messages); }
+        finally { journal.ActiveSession = null; }
+    }
+
+    private IReadOnlyList<OperationMessage> ApplyCore(ProcessInfoItem target, bool preferGpu, List<OperationMessage> messages)
+    {
         try
         {
             using var process = Process.GetProcessById(target.Id);
@@ -117,16 +136,25 @@ public sealed class PerformanceSessionService
         return messages;
     }
 
-    /// <summary>Undoes everything the session changed.</summary>
-    public void Restore()
+    /// <summary>
+    /// Undoes what this session changed, and only that: a core limit or a paused service he applied
+    /// by hand is not part of the session and is left alone. Returns how many settings could not be
+    /// put back.
+    /// </summary>
+    public int Restore()
     {
-        journal.RestoreAll();
+        if (activeSession is not null) journal.RestoreSession(activeSession);
+        else journal.RestoreAll();
+        activeSession = null;
+        journal.ActiveSession = null;
         targetProcessId = null;
         targetStartedTicks = null;
         TargetName = null;
         deadline = null;
         warned = false;
         expiryAnnounced = false;
+        LastRestoreRemaining = journal.Count;
+        return LastRestoreRemaining;
     }
 
     /// <summary>True when the game closed on its own and the settings were put back.</summary>
@@ -147,4 +175,7 @@ public sealed class PerformanceSessionService
         Restore();
         return true;
     }
+
+    /// <summary>How many settings were left in the journal by the last restore.</summary>
+    public int LastRestoreRemaining { get; private set; }
 }

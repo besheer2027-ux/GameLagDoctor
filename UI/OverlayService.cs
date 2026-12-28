@@ -25,6 +25,27 @@ public sealed class OverlayService : IDisposable
         this.settingsPath = settingsPath;
         settings = OverlaySettings.Load(settingsPath);
         timer.Tick += (_, _) => Refresh();
+        // A resolution or monitor change moves the panel's monitor out from under it.
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
+    }
+
+    private void OnDisplayChanged(object? sender, EventArgs e)
+    {
+        if (form is not { IsDisposed: false } overlay) return;
+        try
+        {
+            if (overlay.InvokeRequired) overlay.BeginInvoke((Action)(() => RePlace(overlay)));
+            else RePlace(overlay);
+        }
+        catch { }
+    }
+
+    private void RePlace(OverlayForm overlay)
+    {
+        if (!overlay.Visible) return;
+        PlaceOnItsScreen(overlay);
+        Refresh();
+        StateChanged?.Invoke();
     }
 
     public OverlaySettings Settings => settings;
@@ -38,6 +59,8 @@ public sealed class OverlayService : IDisposable
         if (disposed) return;
         var overlay = EnsureForm();
         _ = overlay.Handle;
+        // The overlay was on when the app last closed: bring it back the way he left it.
+        if (settings.Visible) Show();
     }
 
     public bool IsVisible => form is { IsDisposed: false, Visible: true };
@@ -210,6 +233,7 @@ public sealed class OverlayService : IDisposable
         disposed = true;
         timer.Stop();
         timer.Dispose();
+        try { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplayChanged; } catch { }
         try { form?.Dispose(); } catch { }
         form = null;
     }

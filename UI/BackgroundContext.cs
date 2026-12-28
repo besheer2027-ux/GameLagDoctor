@@ -21,13 +21,7 @@ public sealed class BackgroundContext : ApplicationContext
     public BackgroundContext()
     {
         marshal.CreateControl();
-        tray = new NotifyIcon
-        {
-            Icon = AppIcon.Load(),
-            Visible = true,
-            Text = "GameLagDoctor",
-            ContextMenuStrip = BuildMenu()
-        };
+        tray = TrayHost.Ensure(BuildMenu());
         tray.DoubleClick += (_, _) => OpenWindow();
         OverlayHost.Current.EnsureCreated();
         OverlayHost.Current.StateChanged += UpdateMenuText;
@@ -46,6 +40,8 @@ public sealed class BackgroundContext : ApplicationContext
         return menu;
     }
 
+    private static void Show(string body, string? title = null) => TrayHost.Show(title ?? "GameLagDoctor", body);
+
     private void UpdateMenuText()
     {
         try
@@ -62,27 +58,37 @@ public sealed class BackgroundContext : ApplicationContext
         {
             if (services.AutoApply.Poll() is { } result)
             {
-                tray.BalloonTipTitle = "GameLagDoctor";
-                tray.BalloonTipText = Loc.Format(S.AutoApplyDone, result.Application);
-                tray.BalloonTipIcon = ToolTipIcon.Info;
-                tray.ShowBalloonTip(6000);
+                Show(Loc.Format(S.AutoApplyDone, result.Application));
                 if (result.Profile.ShowOverlay)
                 {
                     OverlayHost.Current.Show();
                     overlayOpenedForGame = true;
                 }
             }
-            if (services.AutoApply.CheckTargetExit(out var closed) && !string.IsNullOrWhiteSpace(closed))
+            switch (services.SessionTimer.Tick())
             {
+                case SessionTimerEvent.Warning:
+                    Show(S.SessionEndingSoonBody, S.SessionEndingSoonTitle);
+                    break;
+                case SessionTimerEvent.Expired:
+                    var stop = services.SessionTimer.StopAutomatically;
+                    Show(stop ? S.SessionEndedAutoBody : S.SessionEndedBody, S.SessionEndedTitle);
+                    if (stop)
+                    {
+                        var left = services.SessionTimer.Stop();
+                        if (left > 0) AppLog.Current.Warn($"session timer: {left} settings could not be put back");
+                    }
+                    break;
+            }
+            if (services.AutoApply.CheckTargetExit(out var closed, out var remaining) && !string.IsNullOrWhiteSpace(closed))
+            {
+                if (remaining > 0) AppLog.Current.Warn($"session restore left {remaining} settings that could not be put back");
                 if (overlayOpenedForGame)
                 {
                     OverlayHost.Current.Hide();
                     overlayOpenedForGame = false;
                 }
-                tray.BalloonTipTitle = "GameLagDoctor";
-                tray.BalloonTipText = Loc.Format(S.AutoApplyRestored, closed);
-                tray.BalloonTipIcon = ToolTipIcon.Info;
-                tray.ShowBalloonTip(6000);
+                Show(Loc.Format(S.AutoApplyRestored, closed));
             }
         }
         catch { /* the watcher must survive anything one tick throws */ }
@@ -115,15 +121,30 @@ public sealed class BackgroundContext : ApplicationContext
         catch { }
     }
 
-    private void Exit()
+    /// <summary>Stops without restoring: another copy is restoring the journal itself.</summary>
+    public void RequestExitWithoutRestore()
+    {
+        if (marshal.IsHandleCreated) marshal.BeginInvoke((Action)(() => Exit(restore: false)));
+        else Exit(restore: false);
+    }
+
+    private void Exit(bool restore = true)
     {
         watch.Stop();
         watch.Dispose();
-        tray.Visible = false;
-        tray.Dispose();
+        TrayHost.Shutdown();
         try { services.Frames.Stop(); } catch { }
         try { services.Machine.Stop(); } catch { }
-        try { services.Performance.Restore(); } catch { }
+        if (restore)
+        {
+            try
+            {
+                var remaining = services.Performance.Restore();
+                if (remaining > 0) AppLog.Current.Warn($"on exit, {remaining} settings could not be put back and stay in the journal");
+            }
+            catch { }
+        }
+        else AppLog.Current.Info("background copy stopped without restoring: another copy is putting the machine back");
         OverlayHost.Shutdown();
         ExitThread();
     }

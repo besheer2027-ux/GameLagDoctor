@@ -35,6 +35,12 @@ public sealed class ChangeJournalService
     private readonly List<JournalEntry> entries = new();
     private readonly List<IChangeRestorer> restorers = new();
 
+    /// <summary>
+    /// Stamped onto every entry recorded while it is set. A session sets it for the length of its
+    /// own apply, so its entries can be told apart from changes he made by hand.
+    /// </summary>
+    public string? ActiveSession { get; set; }
+
     public ChangeJournalService(string path)
     {
         this.path = path;
@@ -76,6 +82,7 @@ public sealed class ChangeJournalService
     {
         lock (gate)
         {
+            entry.Session ??= ActiveSession;
             if (entries.Any(existing => existing.Matches(entry.Kind, entry.Target, entry.Name))) return;
             entries.Add(entry);
             Save();
@@ -92,20 +99,27 @@ public sealed class ChangeJournalService
     }
 
     /// <summary>Undoes the given kinds only, leaving everything else alone.</summary>
-    public void Restore(params ChangeKind[] kinds) => RestoreInternal(kinds);
+    public int Restore(params ChangeKind[] kinds) => RestoreMatching(entry => kinds.Contains(entry.Kind));
 
     /// <summary>Undoes everything recorded, in the restore order.</summary>
-    public void RestoreAll() => RestoreInternal(RestoreOrder);
+    public int RestoreAll() => RestoreMatching(_ => true);
 
-    private void RestoreInternal(ChangeKind[] kinds)
+    /// <summary>Undoes only the entries one session created, and leaves his own changes alone.</summary>
+    public int RestoreSession(string session) => RestoreMatching(entry => string.Equals(entry.Session, session, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Restores the matching entries in the order that matters and returns how many could not be
+    /// put back. A failed entry stays in the journal and is retried, so the caller must report it.
+    /// </summary>
+    private int RestoreMatching(Func<JournalEntry, bool> matches)
     {
+        var failed = 0;
         foreach (var kind in RestoreOrder)
         {
-            if (!kinds.Contains(kind)) continue;
-            foreach (var entry in Snapshot(kind))
+            foreach (var entry in Snapshot(kind).Where(matches))
             {
                 var restorer = Restorers().FirstOrDefault(candidate => candidate.Handles(kind));
-                if (restorer is null) continue;
+                if (restorer is null) { failed++; continue; }
                 try
                 {
                     restorer.Restore(entry);
@@ -114,9 +128,11 @@ public sealed class ChangeJournalService
                 catch
                 {
                     // Keep the entry: a later launch retries it, exactly as 1.9.1 did.
+                    failed++;
                 }
             }
         }
+        return failed;
     }
 
     private IReadOnlyList<JournalEntry> Snapshot(ChangeKind kind)

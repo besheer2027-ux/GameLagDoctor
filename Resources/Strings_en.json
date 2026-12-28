@@ -593,11 +593,11 @@
   "OverlayNoCapture": "capture off",
   "OverlayMetricsHint": "The numbers come from the same capture as the Live Monitor page. Nothing is estimated.",
   "BackgroundCardTitle": "Background",
-  "BackgroundIntro": "The watcher can run with the window closed: it starts with Windows, sits in the tray, and prepares your saved games.",
+  "BackgroundIntro": "The watcher can run with the window closed: at sign-in, in the tray, with no window, so your saved games are prepared without opening the app.",
   "BackgroundNotAService": "This is a per-user background agent, not a Windows service. It has to run inside your session to raise a game's priority and draw the overlay, and a service running as SYSTEM could do neither.",
   "BackgroundStart": "Start with Windows in the background",
-  "BackgroundRegistered": "Starts with Windows, in the tray, with no window. It is one per-user setting that only this checkbox creates and removes.",
-  "BackgroundNotRegistered": "Does not start with Windows. Turning this on adds one per-user setting that only this checkbox creates and removes.",
+  "BackgroundRegistered": "On: starts at sign-in as a scheduled task with highest privileges, so it runs with no prompt.",
+  "BackgroundNotRegistered": "Off. Turning this on creates one per-user scheduled task, and only this checkbox creates and removes it.",
   "BackgroundRegisterFailed": "Windows did not accept the startup entry: {0}",
   "BackgroundOpenWindow": "Open GameLagDoctor",
   "BackgroundExit": "Exit",
@@ -614,5 +614,10 @@
   "UpdateAvailable": "A newer version is published: {0}, released {1}. Open the release page to download it.",
   "UpdateNoReleases": "No release has been published yet, so there is nothing newer to install.",
   "UpdateFailed": "The check could not finish: {0}",
-  "UpdateCurrent": "This build: {0}"
+  "UpdateCurrent": "This build: {0}",
+  "RestoreIncomplete": "{0} settings could not be put back. They stay in the journal and the app tries again next time.",
+  "OverlayHotkeysTaken": "Ctrl+Alt+O or Ctrl+Alt+M is already used by another program, so those hotkeys do nothing here. Use the buttons on this card instead.",
+  "ProfileSessionLength": "Session length for the selected game:",
+  "ProfileSessionSaved": "This game's session will last {0} minutes.",
+  "ProfileSessionNone": "This game's session has no timer."
 }

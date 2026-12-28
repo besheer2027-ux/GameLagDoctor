@@ -54,6 +54,8 @@ public sealed class OverlaySettings
         OpacityPercent = Math.Clamp(OpacityPercent, 25, 100);
         Positions ??= new Dictionary<string, OverlayPosition>(StringComparer.OrdinalIgnoreCase);
         if (!HasAnyMetric) ShowFps = true;
+        // It always comes back locked: an unlocked panel would sit over the game taking clicks.
+        Locked = true;
         return this;
     }
 

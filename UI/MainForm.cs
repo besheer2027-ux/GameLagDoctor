@@ -33,7 +33,6 @@ public sealed partial class MainForm : Form
     private bool resizingPage;
 
     private readonly AppServices services = AppServices.Current;
-    private NotifyIcon? tray;
 
     /// <summary>In background mode the window hides to the tray instead of ending the watcher.</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
@@ -41,6 +40,13 @@ public sealed partial class MainForm : Form
 
     /// <summary>How often the saved games are looked for. Two seconds is cheap: one name lookup per profile.</summary>
     private readonly System.Windows.Forms.Timer profileTimer = new() { Interval = 2000 };
+
+    /// <summary>
+    /// Set when another copy asked this one to stop so it can restore the journal itself; this
+    /// copy then closes without touching it.
+    /// </summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool SkipRestoreOnClose { get; set; }
 
     /// <summary>True when the overlay on screen was opened for a saved game, so a game closing hides it again.</summary>
     private bool overlayOpenedForGame;
@@ -78,9 +84,6 @@ public sealed partial class MainForm : Form
         DoubleBuffered = true;
         AutoScaleMode = AutoScaleMode.Dpi;
 
-        // Recover any temporary changes left behind by a crash or forced shutdown.
-        services.Performance.RestorePending();
-
         RenderShell();
         Shown += (_, _) =>
         {
@@ -93,11 +96,15 @@ public sealed partial class MainForm : Form
         {
             RefreshLiveStats();
             try { UpdateSessionTimer(); } catch { }
+            try { HandleSessionTimer(); } catch { }
             try
             {
-                if (services.AutoApply.CheckTargetExit(out var closed))
+                if (services.AutoApply.CheckTargetExit(out var closed, out var remaining))
                 {
-                    SetStatus(string.IsNullOrWhiteSpace(closed) ? S.GameClosedCPUPriorityAndPower : Loc.Format(S.AutoApplyRestored, closed));
+                    SetStatus(remaining > 0
+                        ? Loc.Format(S.RestoreIncomplete, remaining)
+                        : string.IsNullOrWhiteSpace(closed) ? S.GameClosedCPUPriorityAndPower : Loc.Format(S.AutoApplyRestored, closed));
+                    if (remaining > 0) AppLog.Current.Warn($"session restore left {remaining} settings that could not be put back");
                     if (overlayOpenedForGame)
                     {
                         OverlayHost.Current.Hide();
@@ -127,7 +134,7 @@ public sealed partial class MainForm : Form
                 SetStatus(S.BackgroundStillWatching);
                 return;
             }
-            try { if (tray is not null) { tray.Visible = false; tray.Dispose(); tray = null; } } catch { }
+            TrayHost.Shutdown();
             profileTimer.Stop(); profileTimer.Dispose();
             OverlayHost.Shutdown();
             liveTimer.Stop(); motionTimer.Stop(); uiTimer.Stop(); monitorTimer.Stop();
@@ -135,7 +142,15 @@ public sealed partial class MainForm : Form
             try { services.Frames.Stop(); } catch { }
             try { services.Machine.Stop(); } catch { }
             try { latencyTimer.Stop(); services.Latency.Stop(); } catch { }
-            services.Performance.Restore();
+            if (SkipRestoreOnClose)
+            {
+                AppLog.Current.Info("closed without restoring: another copy is putting the machine back");
+            }
+            else
+            {
+                var remaining = services.Performance.Restore();
+                if (remaining > 0) AppLog.Current.Warn($"on exit, {remaining} settings could not be put back and stay in the journal");
+            }
         };
     }
 
@@ -744,16 +759,30 @@ public sealed partial class MainForm : Form
     /// </summary>
     private void NotifySession(string title, string body)
     {
-        try
-        {
-            tray ??= new NotifyIcon { Icon = Icon, Visible = true, Text = "GameLagDoctor" };
-            tray.BalloonTipTitle = title;
-            tray.BalloonTipText = body;
-            tray.BalloonTipIcon = ToolTipIcon.Warning;
-            tray.ShowBalloonTip(10000);
-        }
-        catch { }
+        TrayHost.Show(title, body, ToolTipIcon.Warning, 10000);
         try { System.Media.SystemSounds.Exclamation.Play(); } catch { }
+    }
+
+    /// <summary>
+    /// The session clock, handled here as well as in the background watcher: a warning a few
+    /// minutes before the end, and the automatic stop when the timer runs out.
+    /// </summary>
+    private void HandleSessionTimer()
+    {
+        switch (services.SessionTimer.Tick())
+        {
+            case SessionTimerEvent.Warning:
+                NotifySession(S.SessionEndingSoonTitle, S.SessionEndingSoonBody);
+                break;
+            case SessionTimerEvent.Expired:
+                var stop = services.SessionTimer.StopAutomatically;
+                NotifySession(S.SessionEndedTitle, stop ? S.SessionEndedAutoBody : S.SessionEndedBody);
+                if (!stop) break;
+                var remaining = services.SessionTimer.Stop();
+                SetStatus(remaining == 0 ? S.PreviousPerformanceSettingsRestored : Loc.Format(S.RestoreIncomplete, remaining));
+                sessionStateRefresh?.Invoke();
+                break;
+        }
     }
 
     /// <summary>

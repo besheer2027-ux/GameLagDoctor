@@ -623,4 +623,9 @@ public static class S
     public static string UpdateNoReleases => Loc.T("UpdateNoReleases");
     public static string UpdateFailed => Loc.T("UpdateFailed");
     public static string UpdateCurrent => Loc.T("UpdateCurrent");
+    public static string RestoreIncomplete => Loc.T("RestoreIncomplete");
+    public static string OverlayHotkeysTaken => Loc.T("OverlayHotkeysTaken");
+    public static string ProfileSessionLength => Loc.T("ProfileSessionLength");
+    public static string ProfileSessionSaved => Loc.T("ProfileSessionSaved");
+    public static string ProfileSessionNone => Loc.T("ProfileSessionNone");
 }

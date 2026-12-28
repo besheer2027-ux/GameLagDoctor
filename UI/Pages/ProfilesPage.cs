@@ -7,6 +7,7 @@ namespace GameLagDoctor.UI;
 public sealed partial class MainForm
 {
     private ListView? profileList;
+    private ComboBox? profileLengthBox;
     private Label? profileCountLabel, overlayStateLabel, overlayPositionLabel, backgroundStateLabel;
     private Button? overlayToggleButton, overlayLockButton;
     private CheckBox? startWithWindowsBox;
@@ -56,6 +57,13 @@ public sealed partial class MainForm
         profileList.Columns.Add(S.ProfileColumnAutoApply, 110);
         profileList.Columns.Add(S.ProfileColumnOverlay, 100);
         profileList.Columns.Add(S.ProfileColumnState, 120);
+        profileList.SelectedIndexChanged += (_, _) =>
+        {
+            if (profileLengthBox is null) return;
+            refreshingProfiles = true;
+            try { profileLengthBox.SelectedIndex = LengthIndex(SelectedProfile()?.SessionMinutes); }
+            finally { refreshingProfiles = false; }
+        };
         AddContent(games, profileList);
 
         var row = ButtonRow();
@@ -65,6 +73,15 @@ public sealed partial class MainForm
         row.Controls.Add(SecondaryAction(S.RemoveProfile, RemoveSelectedProfile));
         row.Controls.Add(SecondaryAction(S.RefreshApps, RefreshProfilesPage));
         AddContent(games, row);
+
+        var lengthRow = new FlowLayoutPanel { AutoSize = true, BackColor = CardColor, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 0, 0, 6) };
+        lengthRow.Controls.Add(new Label { Text = S.ProfileSessionLength, AutoSize = true, ForeColor = MainText, Font = new Font("Segoe UI", 10.5f), Margin = new Padding(0, 10, 10, 0) });
+        profileLengthBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170, Font = new Font("Segoe UI", 10.5f), Margin = new Padding(0, 6, 0, 0) };
+        profileLengthBox.Items.AddRange(new object[] { S.NoTimer, "30 " + S.MinutesShort, "45 " + S.MinutesShort, "1 " + S.HourShort, "1.5 " + S.HourShort, "2 " + S.HourShort, "3 " + S.HourShort });
+        profileLengthBox.SelectedIndex = 0;
+        profileLengthBox.SelectedIndexChanged += (_, _) => ApplyProfileSessionLength();
+        lengthRow.Controls.Add(profileLengthBox);
+        AddContent(games, lengthRow);
 
         profileCountLabel = new Label
         {
@@ -105,6 +122,8 @@ public sealed partial class MainForm
         AddContent(overlay, stateRow);
 
         AddParagraph(overlay, S.OverlayHotkeyLine);
+        if (!OverlayHost.Current.HotkeysRegistered)
+            AddParagraph(overlay, S.OverlayHotkeysTaken);
         AddParagraph(overlay, S.OverlayLimitation);
 
         AddContent(overlay, new Label { Text = S.OverlayNumbers, AutoSize = true, ForeColor = MainText, Font = new Font("Segoe UI", 10.5f), Margin = new Padding(0, 2, 0, 6) });
@@ -238,6 +257,12 @@ public sealed partial class MainForm
                 profileList.EndUpdate();
             }
 
+            if (profileLengthBox is not null)
+            {
+                var current = SelectedProfile();
+                profileLengthBox.SelectedIndex = LengthIndex(current?.SessionMinutes);
+            }
+
             if (profileCountLabel is not null)
                 profileCountLabel.Text = services.Profiles.Profiles.Count == 0
                     ? S.ProfilesEmpty
@@ -283,6 +308,37 @@ public sealed partial class MainForm
         if (profileList is null || profileList.SelectedItems.Count != 1) return null;
         return profileList.SelectedItems[0].Tag as GameProfile;
     }
+
+    /// <summary>Stores the session length on the selected game, so auto-apply knows when to stop.</summary>
+    private void ApplyProfileSessionLength()
+    {
+        if (refreshingProfiles || profileLengthBox is null) return;
+        if (SelectedProfile() is not { } profile) return;
+        int? minutes = profileLengthBox.SelectedIndex switch
+        {
+            1 => 30,
+            2 => 45,
+            3 => 60,
+            4 => 90,
+            5 => 120,
+            6 => 180,
+            _ => null
+        };
+        services.Profiles.Update(profile with { SessionMinutes = minutes });
+        SetStatus(minutes is int value ? Loc.Format(S.ProfileSessionSaved, value) : S.ProfileSessionNone);
+        RefreshProfilesPage();
+    }
+
+    private static int LengthIndex(int? minutes) => minutes switch
+    {
+        null => 0,
+        <= 30 => 1,
+        <= 45 => 2,
+        <= 60 => 3,
+        <= 90 => 4,
+        <= 120 => 5,
+        _ => 6
+    };
 
     private void ToggleSelectedAutoApply()
     {

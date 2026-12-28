@@ -63,11 +63,13 @@ public sealed class AutoApplyService
     /// True once, when the game a session was started for has closed and the settings were put
     /// back. <paramref name="application"/> carries the name for the message.
     /// </summary>
-    public bool CheckTargetExit(out string? application)
+    public bool CheckTargetExit(out string? application, out int remaining)
     {
         application = activeApplication;
+        remaining = 0;
         if (!performance.IsActive) return false;
         if (!performance.CheckTargetExited()) return false;
+        remaining = performance.LastRestoreRemaining;
         if (captureStarted)
         {
             try { frames.Stop(); } catch { }

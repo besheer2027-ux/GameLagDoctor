@@ -164,7 +164,8 @@ public sealed partial class MainForm
         sessionDurationBox.Items.AddRange(new object[] { S.NoTimer, "30 " + S.MinutesShort, "45 " + S.MinutesShort, "1 " + S.HourShort, "1.5 " + S.HourShort, "2 " + S.HourShort, "3 " + S.HourShort });
         sessionDurationBox.SelectedIndex = 3;
         timerRow.Controls.Add(sessionDurationBox);
-        autoStopBox = new CheckBox { Text = S.StopAutomaticallyWhenTheTimerEnds, AutoSize = true, Checked = true, ForeColor = MainText, Font = new Font("Segoe UI", 10), Margin = new Padding(0, 10, 0, 0) };
+        autoStopBox = new CheckBox { Text = S.StopAutomaticallyWhenTheTimerEnds, AutoSize = true, Checked = services.SessionTimer.StopAutomatically, ForeColor = MainText, Font = new Font("Segoe UI", 10), Margin = new Padding(0, 10, 0, 0) };
+        autoStopBox.CheckedChanged += (_, _) => services.SessionTimer.StopAutomatically = autoStopBox.Checked;
         timerRow.Controls.Add(autoStopBox);
         AddContent(session, timerRow);
 
@@ -361,28 +362,19 @@ public sealed partial class MainForm
         };
     }
 
-    private bool StopAutomatically => autoStopBox?.Checked ?? true;
-
-    /// <summary>Called once a second while the app runs: the countdown, the warning and the end of the session.</summary>
+    /// <summary>
+    /// The countdown on this page. The warning and the automatic stop are handled by the session
+    /// clock service, so they happen whether this page is open or the app is in the background.
+    /// </summary>
     private void UpdateSessionTimer()
     {
-        if (sessionRemainingLabel is { IsDisposed: false })
-        {
-            var remaining = services.Performance.Remaining;
-            sessionRemainingLabel.Text = services.Performance.IsActive
-                ? remaining is TimeSpan left
-                    ? Loc.Format(S.SessionTimeLeft, FormatClock(left < TimeSpan.Zero ? TimeSpan.Zero : left))
-                    : S.SessionNoTimer
-                : string.Empty;
-        }
-
-        if (!services.Performance.IsActive) return;
-
-        if (services.Performance.TakeWarning()) NotifySession(S.SessionEndingSoonTitle, S.SessionEndingSoonBody);
-        if (!services.Performance.TakeExpiry()) return;
-
-        NotifySession(S.SessionEndedTitle, StopAutomatically ? S.SessionEndedAutoBody : S.SessionEndedBody);
-        if (StopAutomatically) StopGameSession();
+        if (sessionRemainingLabel is not { IsDisposed: false }) return;
+        var remaining = services.Performance.Remaining;
+        sessionRemainingLabel.Text = services.Performance.IsActive
+            ? remaining is TimeSpan left
+                ? Loc.Format(S.SessionTimeLeft, FormatClock(left < TimeSpan.Zero ? TimeSpan.Zero : left))
+                : S.SessionNoTimer
+            : string.Empty;
     }
 
     private void StartGameSession(ListView list)
@@ -431,8 +423,9 @@ public sealed partial class MainForm
         try
         {
             services.Performance.SetTimer(null);
-            services.Performance.Restore();
-            SetStatus(S.PreviousPerformanceSettingsRestored);
+            var remaining = services.Performance.Restore();
+            SetStatus(remaining == 0 ? S.PreviousPerformanceSettingsRestored : Loc.Format(S.RestoreIncomplete, remaining));
+            if (remaining > 0) AppLog.Current.Warn($"stop session: {remaining} settings could not be put back and stay in the journal");
         }
         catch (Exception ex) { Error(ex.Message); }
         sessionStateRefresh?.Invoke();
