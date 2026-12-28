@@ -70,6 +70,38 @@ public sealed class LocalizationService
     /// <summary>True when both language files define the key; used by the startup self-check.</summary>
     public bool Has(string key) => english.ContainsKey(key) && arabic.ContainsKey(key);
 
+    /// <summary>Keys whose text is empty in either language. The self-test fails on any.</summary>
+    public IReadOnlyList<string> EmptyValues()
+    {
+        var empty = new List<string>();
+        foreach (var pair in english) if (string.IsNullOrWhiteSpace(pair.Value)) empty.Add("en:" + pair.Key);
+        foreach (var pair in arabic) if (string.IsNullOrWhiteSpace(pair.Value)) empty.Add("ar:" + pair.Key);
+        return empty;
+    }
+
+    /// <summary>
+    /// Keys whose two translations do not take the same number of placeholders, which would print a
+    /// literal {0} in one language only.
+    /// </summary>
+    public IReadOnlyList<string> PlaceholderMismatches()
+    {
+        static int Count(string text)
+        {
+            var total = 0;
+            for (var index = 0; index < text.Length - 1; index++)
+                if (text[index] == '{' && char.IsDigit(text[index + 1])) total++;
+            return total;
+        }
+
+        var mismatched = new List<string>();
+        foreach (var pair in english)
+        {
+            if (!arabic.TryGetValue(pair.Key, out var translated)) continue;
+            if (Count(pair.Value) != Count(translated)) mismatched.Add(pair.Key);
+        }
+        return mismatched;
+    }
+
     public IReadOnlyCollection<string> MissingInEitherLanguage()
     {
         var missing = new List<string>();

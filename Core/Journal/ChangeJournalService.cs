@@ -68,6 +68,18 @@ public sealed class ChangeJournalService
         lock (gate) return entries.Any(entry => kinds.Contains(entry.Kind));
     }
 
+    /// <summary>Every entry, for the self-test and for diagnostics. A copy, not the live list.</summary>
+    public IReadOnlyList<JournalEntry> Snapshot()
+    {
+        lock (gate) return entries.ToArray();
+    }
+
+    /// <summary>How many registered restorers claim a kind. Exactly one may, or nothing restores it.</summary>
+    public int RestorerCount(ChangeKind kind)
+    {
+        lock (gate) return restorers.Count(restorer => restorer.Handles(kind));
+    }
+
     public IReadOnlyList<JournalEntry> Entries(params ChangeKind[] kinds)
     {
         lock (gate) return entries.Where(entry => kinds.Contains(entry.Kind)).ToArray();

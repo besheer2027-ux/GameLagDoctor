@@ -3,8 +3,14 @@ namespace GameLagDoctor.Core;
 /// <summary>Every file this app writes, in one place.</summary>
 public static class AppPaths
 {
+    /// <summary>
+    /// Where the app keeps everything. GLD_DATA_DIR moves it, which is how the self-test runs
+    /// against a throwaway folder instead of his real journal and settings.
+    /// </summary>
     public static string LocalFolder { get; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameLagDoctor");
+        Environment.GetEnvironmentVariable("GLD_DATA_DIR") is { Length: > 0 } overrideFolder
+            ? overrideFolder
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameLagDoctor");
 
     public static string JournalFile => Path.Combine(LocalFolder, "journal.json");
 

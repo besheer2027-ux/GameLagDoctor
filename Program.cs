@@ -1,4 +1,6 @@
+using System.Runtime.InteropServices;
 using GameLagDoctor.Core;
+using GameLagDoctor.Core.SelfTest;
 using GameLagDoctor.Services;
 using GameLagDoctor.UI;
 
@@ -9,12 +11,24 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        // The self-test gets its own data folder, set before anything reads a path, so it can never
+        // touch his real journal, profiles or settings.
+        var selfTest = args.Any(argument => argument.Equals("--selftest", StringComparison.OrdinalIgnoreCase));
+        if (selfTest)
+            Environment.SetEnvironmentVariable("GLD_DATA_DIR", Path.Combine(Path.GetTempPath(), "GameLagDoctor-selftest-" + Guid.NewGuid().ToString("n")));
+
         AppLog.Current.Trim();
         AppLog.Current.Info($"start, version {typeof(AppLog).Assembly.GetName().Version}, {Environment.OSVersion.VersionString}, 64-bit process: {Environment.Is64BitProcess}");
         AppLog.Current.InstallUnhandledHandlers((report, error) => MessageBox.Show(
             Loc.Format(S.CrashBody, error.Message, report), S.CrashTitle, MessageBoxButtons.OK, MessageBoxIcon.Error));
 
         var services = AppServices.Current;
+
+        if (selfTest)
+        {
+            RunSelfTest(args);
+            return;
+        }
 
         // --restore-all puts back everything the journal holds and exits. The uninstaller runs it,
         // so removing the app never leaves a power plan, a priority or a paused service behind.
@@ -114,6 +128,41 @@ internal static class Program
         splash.Close();
         Application.Run(main);
         AppLog.Current.Info("exit");
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool AttachConsole(int processId);
+
+    /// <summary>
+    /// The headless self-test: real services, a throwaway data folder, one line per check, and a
+    /// non-zero exit code when anything failed, so CI can refuse a build that does not work.
+    /// </summary>
+    private static void RunSelfTest(string[] args)
+    {
+        try
+        {
+            // A window-less build has no console of its own; borrow the parent's when there is one.
+            AttachConsole(-1);
+            var output = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
+            Console.SetOut(output);
+        }
+        catch { }
+
+        var code = 2;
+        try
+        {
+            code = new SelfTestRunner().Run(args);
+        }
+        catch (Exception error)
+        {
+            AppLog.Current.Error("the self-test crashed", error);
+            Console.WriteLine("FAIL  the self-test crashed: " + error);
+        }
+        finally
+        {
+            try { Directory.Delete(AppPaths.LocalFolder, true); } catch { }
+        }
+        Environment.ExitCode = code;
     }
 
     /// <summary>
