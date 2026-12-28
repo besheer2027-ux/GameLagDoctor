@@ -22,6 +22,9 @@ public interface IRegistryStore
     bool KeyExists(RegistryHive hive, string path);
     IReadOnlyList<string> SubKeyNames(RegistryHive hive, string path);
     IReadOnlyList<string> ValueNames(RegistryHive hive, string path);
+
+    /// <summary>Removes a key and everything under it, for the app's own throwaway keys.</summary>
+    bool DeleteKey(RegistryHive hive, string path);
 }
 
 public sealed class RegistryStore : IRegistryStore
@@ -128,5 +131,16 @@ public sealed class RegistryStore : IRegistryStore
     {
         using var key = Open(hive, RegistryView.Default, path, false);
         try { return key?.GetValueNames() ?? Array.Empty<string>(); } catch { return Array.Empty<string>(); }
+    }
+
+    public bool DeleteKey(RegistryHive hive, string path)
+    {
+        try
+        {
+            using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Default);
+            baseKey.DeleteSubKeyTree(path, false);
+            return true;
+        }
+        catch { return false; }
     }
 }

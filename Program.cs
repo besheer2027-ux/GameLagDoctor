@@ -1,8 +1,10 @@
 using System.Runtime.InteropServices;
 using GameLagDoctor.Core;
 using GameLagDoctor.Core.SelfTest;
+using GameLagDoctor.Infrastructure;
 using GameLagDoctor.Services;
 using GameLagDoctor.UI;
+using Microsoft.Win32;
 
 namespace GameLagDoctor;
 
@@ -12,10 +14,27 @@ internal static class Program
     private static void Main(string[] args)
     {
         // The self-test gets its own data folder, set before anything reads a path, so it can never
-        // touch his real journal, profiles or settings.
-        var selfTest = args.Any(argument => argument.Equals("--selftest", StringComparison.OrdinalIgnoreCase));
+        // touch his real journal, profiles or settings. It is a normal folder under his local app
+        // data rather than a temp one, because a run that changes the machine and then dies must
+        // leave the journal recording those changes somewhere that outlives the process.
+        var selfTest = args.Any(argument =>
+            argument.Equals("--selftest", StringComparison.OrdinalIgnoreCase)
+            || argument.Equals("--selftest-safe", StringComparison.OrdinalIgnoreCase)
+            || argument.Equals("--selftest-full", StringComparison.OrdinalIgnoreCase));
+        var restoreJournal = ArgumentValue(args, "--restore-journal");
         if (selfTest)
-            Environment.SetEnvironmentVariable("GLD_DATA_DIR", Path.Combine(Path.GetTempPath(), "GameLagDoctor-selftest-" + Guid.NewGuid().ToString("n")));
+        {
+            Environment.SetEnvironmentVariable("GLD_DATA_DIR", Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "GameLagDoctor-SelfTest",
+                "run-" + DateTime.Now.ToString("yyyyMMdd-HHmmss")));
+            // Settings live in the registry, which the data folder does not move, so they are pointed
+            // at a throwaway key before the services are built. A check must never leave his theme,
+            // language or number changed.
+            AppSettings.RootKey = @"Software\GameLagDoctor\SelfTest\Settings";
+        }
+        if (restoreJournal is { Length: > 0 })
+            Environment.SetEnvironmentVariable("GLD_DATA_DIR", restoreJournal);
 
         AppLog.Current.Trim();
         AppLog.Current.Info($"start, version {typeof(AppLog).Assembly.GetName().Version}, {Environment.OSVersion.VersionString}, 64-bit process: {Environment.Is64BitProcess}");
@@ -27,6 +46,20 @@ internal static class Program
         if (selfTest)
         {
             RunSelfTest(args);
+            return;
+        }
+
+        // Puts back what a self-test run left applied when it could not finish, using the folder it
+        // printed. It exists so a crash in the middle of a machine-changing check is recoverable
+        // instead of needing the settings undone by hand.
+        if (restoreJournal is { Length: > 0 })
+        {
+            UseParentConsole();
+            var left = services.Performance.RestoreEverything();
+            Console.WriteLine(left == 0
+                ? "everything the journal held was put back"
+                : left + " settings could not be put back and stay in " + AppPaths.JournalFile);
+            Environment.ExitCode = left == 0 ? 0 : 1;
             return;
         }
 
@@ -139,17 +172,7 @@ internal static class Program
     /// </summary>
     private static void RunSelfTest(string[] args)
     {
-        try
-        {
-            // A window-less build has no console of its own; borrow the parent's when there is one.
-            // Never when the output is already redirected: that pipe or file is the caller's, and
-            // attaching a console must not take its place.
-            if (!Console.IsOutputRedirected)
-                AttachConsole(-1);
-            var output = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
-            Console.SetOut(output);
-        }
-        catch { }
+        UseParentConsole();
 
         var code = 2;
         try
@@ -163,9 +186,66 @@ internal static class Program
         }
         finally
         {
-            try { Directory.Delete(AppPaths.LocalFolder, true); } catch { }
+            FinishSelfTest();
         }
         Environment.ExitCode = code;
+    }
+
+    /// <summary>
+    /// A window-less build has no console of its own; borrow the parent's when there is one. Never
+    /// when the output is already redirected: that pipe or file is the caller's, and attaching a
+    /// console must not take its place.
+    /// </summary>
+    private static void UseParentConsole()
+    {
+        try
+        {
+            if (!Console.IsOutputRedirected) AttachConsole(-1);
+            var output = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
+            Console.SetOut(output);
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Cleans up after a self-test, but only what is safe to remove. A journal that still holds
+    /// entries records changes that are still applied to this machine, so it is left where it is and
+    /// its path printed, together with the command that puts those changes back. The throwaway
+    /// settings key goes either way: it holds nothing that was ever applied.
+    /// </summary>
+    private static void FinishSelfTest()
+    {
+        var remaining = 0;
+        try { remaining = AppServices.Current.Journal.Count; } catch { }
+
+        try
+        {
+            var registry = new RegistryStore();
+            if (registry.KeyExists(RegistryHive.CurrentUser, @"Software\GameLagDoctor\SelfTest"))
+                registry.DeleteKey(RegistryHive.CurrentUser, @"Software\GameLagDoctor\SelfTest");
+            if (registry.KeyExists(RegistryHive.LocalMachine, @"Software\GameLagDoctor\SelfTest"))
+                registry.DeleteKey(RegistryHive.LocalMachine, @"Software\GameLagDoctor\SelfTest");
+        }
+        catch { }
+
+        if (remaining > 0)
+        {
+            Console.WriteLine();
+            Console.WriteLine("NOT CLEANED UP: " + remaining + " journalled changes are still applied to this machine.");
+            Console.WriteLine("  journal: " + AppPaths.JournalFile);
+            Console.WriteLine("  put them back with: GameLagDoctor.exe --restore-journal \"" + AppPaths.LocalFolder + "\"");
+            return;
+        }
+
+        try { Directory.Delete(AppPaths.LocalFolder, true); } catch { }
+    }
+
+    /// <summary>The value that follows a switch on the command line, or null when the switch is absent.</summary>
+    private static string? ArgumentValue(string[] args, string name)
+    {
+        for (var index = 0; index < args.Length - 1; index++)
+            if (args[index].Equals(name, StringComparison.OrdinalIgnoreCase)) return args[index + 1];
+        return null;
     }
 
     /// <summary>

@@ -32,7 +32,7 @@ public sealed class MaximumPerformanceService : IChangeRestorer
     /// value that cannot be read is never written: an unreadable previous value means the change
     /// could not be put back, so it is reported as skipped instead.
     /// </summary>
-    private static readonly (string Subgroup, string Setting, string Key, int Value)[] PowerSettings =
+    public static readonly (string Subgroup, string Setting, string Key, int Value)[] PowerSettings =
     {
         (PowerScheme.ProcessorSubgroup, PowerScheme.ThrottleMin, nameof(Core.S.MaxPerfPROCTHROTTLEMIN), 100),
         (PowerScheme.ProcessorSubgroup, PowerScheme.ThrottleMax, nameof(Core.S.MaxPerfPROCTHROTTLEMAX), 100),
@@ -41,10 +41,25 @@ public sealed class MaximumPerformanceService : IChangeRestorer
         (PowerScheme.UsbSubgroup, PowerScheme.UsbSelectiveSuspend, nameof(Core.S.MaxPerfUSBSELECTIVESUSPEND), 0)
     };
 
+    /// <summary>
+    /// The registry switches this class turns off or on, in one table. Public so the self-test reads
+    /// exactly the values that are written instead of keeping a second copy of the paths.
+    /// </summary>
+    public static readonly (string Key, RegistryHive Hive, string Path, string Name, int Value)[] MachineSwitches =
+    {
+        (nameof(Core.S.MaxPerfPowerThrottling), RegistryHive.LocalMachine, PowerThrottling, "PowerThrottlingOff", 1),
+        (nameof(Core.S.MaxPerfGameDvr), RegistryHive.CurrentUser, GameConfigStore, "GameDVR_Enabled", 0),
+        (nameof(Core.S.MaxPerfGameBarCapture), RegistryHive.CurrentUser, GameDvr, "AppCaptureEnabled", 0),
+        (nameof(Core.S.MaxPerfPrioritySeparation), RegistryHive.LocalMachine, PriorityControl, "Win32PrioritySeparation", 0x26)
+    };
+
     private readonly IProcessRunner runner;
     private readonly IRegistryStore registry;
     private readonly ChangeJournalService journal;
     private readonly PowerPlanService powerPlan;
+
+    /// <summary>The AC value each power setting had before the session touched it, read before the plan switch.</summary>
+    private readonly Dictionary<string, int?> previousPowerValues = new(StringComparer.OrdinalIgnoreCase);
 
     public MaximumPerformanceService(IProcessRunner runner, IRegistryStore registry, ChangeJournalService journal, PowerPlanService powerPlan)
     {
@@ -116,6 +131,20 @@ public sealed class MaximumPerformanceService : IChangeRestorer
     }
 
     /// <summary>
+    /// Reads the previous AC value of every power setting this apply will touch. The session calls
+    /// this before it switches the plan: the plan it switches to has no per-plan values of its own,
+    /// so reading after the switch found nothing to put back and skipped every setting.
+    /// </summary>
+    public void SnapshotPowerSettings()
+    {
+        lock (previousPowerValues)
+        {
+            foreach (var (subgroup, setting, _, _) in PowerSettings)
+                previousPowerValues[subgroup + "/" + setting] = PowerScheme.ReadAcValue(registry, subgroup, setting);
+        }
+    }
+
+    /// <summary>
     /// Applies the set and reports, item by item, what took effect. Nothing is claimed that was
     /// not read back afterwards.
     /// </summary>
@@ -134,8 +163,15 @@ public sealed class MaximumPerformanceService : IChangeRestorer
             try
             {
                 // Never write a value that could not be read first: without the previous value the
-                // change could not be put back, so it is not made at all.
-                var previous = PowerScheme.ReadAcValue(registry, subgroup, setting);
+                // change could not be put back, so it is not made at all. The read is the one taken
+                // before the plan switch when there is one.
+                var id = subgroup + "/" + setting;
+                int? previous;
+                lock (previousPowerValues)
+                {
+                    if (!previousPowerValues.TryGetValue(id, out previous))
+                        previous = PowerScheme.ReadAcValue(registry, subgroup, setting);
+                }
                 if (previous is null) { skipped.Add(key); continue; }
                 journal.Record(new JournalEntry
                 {
@@ -156,10 +192,12 @@ public sealed class MaximumPerformanceService : IChangeRestorer
         }
         try { PowerScheme.ActivateCurrent(runner); } catch { }
 
-        ApplyRegistry("MaxPerfPowerThrottling", RegistryHive.LocalMachine, PowerThrottling, "PowerThrottlingOff", 1, applied, skipped);
-        ApplyRegistry("MaxPerfGameDvr", RegistryHive.CurrentUser, GameConfigStore, "GameDVR_Enabled", 0, applied, skipped);
-        ApplyRegistry("MaxPerfGameBarCapture", RegistryHive.CurrentUser, GameDvr, "AppCaptureEnabled", 0, applied, skipped);
-        ApplyRegistry("MaxPerfPrioritySeparation", RegistryHive.LocalMachine, PriorityControl, "Win32PrioritySeparation", 0x26, applied, skipped);
+        foreach (var (key, hive, path, name, value) in MachineSwitches)
+            ApplyRegistry(key, hive, path, name, value, applied, skipped);
+
+        // The snapshot belongs to this apply. Left in place, a later apply that was not preceded by
+        // one would journal the values from the previous session as "previous".
+        lock (previousPowerValues) previousPowerValues.Clear();
 
         return new MaximumPerformanceReport(applied, skipped);
     }

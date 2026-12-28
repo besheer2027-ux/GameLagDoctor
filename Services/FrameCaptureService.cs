@@ -297,6 +297,12 @@ public sealed class FrameCaptureService : IDisposable
             targetProcessId = 0;
             targeted = false;
 
+            // A request raised for the capture that is ending must not follow the user into the
+            // next one: a pending fallback would silently turn the next targeted capture into a
+            // follow-everything capture. Both flags are state about a running capture, so they go.
+            fallbackRequested = false;
+            followingEverything = false;
+
             // Nothing is left behind for the cards to keep showing: a stopped capture must not
             // look like a live one, and the old numbers must not sit there and then drift to 0.
             samplesByApp.Clear();

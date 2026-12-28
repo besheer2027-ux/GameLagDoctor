@@ -70,6 +70,13 @@ public sealed class LocalizationService
     /// <summary>True when both language files define the key; used by the startup self-check.</summary>
     public bool Has(string key) => english.ContainsKey(key) && arabic.ContainsKey(key);
 
+    /// <summary>
+    /// How many strings each language actually loaded. Two empty dictionaries compare equal, so a
+    /// check that only compared them would pass on a build that shipped no text at all.
+    /// </summary>
+    public int EnglishCount => english.Count;
+    public int ArabicCount => arabic.Count;
+
     /// <summary>Keys whose text is empty in either language. The self-test fails on any.</summary>
     public IReadOnlyList<string> EmptyValues()
     {

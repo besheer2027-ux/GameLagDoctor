@@ -80,6 +80,19 @@ public sealed class ChangeJournalService
         lock (gate) return restorers.Count(restorer => restorer.Handles(kind));
     }
 
+    /// <summary>
+    /// The single restorer that claims a kind, or null when none or several do. The self-test calls
+    /// one directly, because a restorer being registered is not the same as it restoring anything.
+    /// </summary>
+    public IChangeRestorer? RestorerFor(ChangeKind kind)
+    {
+        lock (gate)
+        {
+            var claimants = restorers.Where(restorer => restorer.Handles(kind)).ToArray();
+            return claimants.Length == 1 ? claimants[0] : null;
+        }
+    }
+
     public IReadOnlyList<JournalEntry> Entries(params ChangeKind[] kinds)
     {
         lock (gate) return entries.Where(entry => kinds.Contains(entry.Kind)).ToArray();

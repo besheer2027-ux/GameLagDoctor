@@ -35,12 +35,22 @@ public sealed class ProcessRunner : IProcessRunner
         using var stderr = new MemoryStream();
         var outTask = process.StandardOutput.BaseStream.CopyToAsync(stdout);
         var errTask = process.StandardError.BaseStream.CopyToAsync(stderr);
-        if (!process.WaitForExit(timeoutMs))
+        try
         {
-            try { process.Kill(true); } catch { }
-            throw new TimeoutException(Core.Loc.Format("ProcessTimedOut", file));
+            if (!process.WaitForExit(timeoutMs))
+            {
+                try { process.Kill(true); } catch { }
+                try { process.WaitForExit(2000); } catch { }
+                throw new TimeoutException(Core.Loc.Format("ProcessTimedOut", file));
+            }
         }
-        Task.WaitAll(new Task[] { outTask, errTask }, TimeSpan.FromSeconds(5));
+        finally
+        {
+            // Same as the cancellable overload: the copy tasks must finish before the streams are
+            // disposed, or one of them faults on a disposed stream after the kill and surfaces as an
+            // unhandled failure long after the tool that timed out is gone.
+            try { Task.WaitAll(new Task[] { outTask, errTask }, TimeSpan.FromSeconds(5)); } catch { }
+        }
         return new ProcessResult(process.ExitCode, Decode(stdout.ToArray()) + Environment.NewLine + Decode(stderr.ToArray()));
     }
 

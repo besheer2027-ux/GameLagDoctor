@@ -170,8 +170,16 @@ public sealed partial class MainForm : Form
             try { services.Frames.Stop(); } catch { }
             try { services.Machine.Stop(); } catch { }
             try { latencyTimer.Stop(); services.Latency.Stop(); } catch { }
-            var remaining = services.Performance.Restore();
-            if (remaining > 0) AppLog.Current.Warn($"on exit, {remaining} settings could not be put back and stay in the journal");
+            // Putting everything back runs powercfg, sc.exe and bcdedit, so it takes seconds. It
+            // runs off the UI thread and the close waits a bounded time for it: closing during a
+            // session start must not freeze the window until the start finishes. If it is still
+            // going after that, the journal on disk is what undoes it on the next launch, and the
+            // log says so instead of the exit looking clean.
+            var restore = Task.Run(() => services.Performance.Restore());
+            if (!restore.Wait(TimeSpan.FromSeconds(20)))
+                AppLog.Current.Warn("on exit, the restore is still running after 20 seconds; whatever is left stays in the journal for the next launch");
+            else if (restore.Result > 0)
+                AppLog.Current.Warn($"on exit, {restore.Result} settings could not be put back and stay in the journal");
         };
     }
 

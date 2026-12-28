@@ -133,6 +133,11 @@ public sealed class PerformanceSessionService
             BeginSession();
             try
             {
+                // Read the previous power values before the plan is switched. The plan a session
+                // switches to has no per-plan values of its own yet, so reading after the switch
+                // recorded the new plan's numbers (or nothing at all) as "previous", and a plan with
+                // nothing to read made every setting look unreadable and skipped it.
+                try { maximum.SnapshotPowerSettings(); } catch { }
                 var planApplied = false;
                 try { planApplied = EnableBestPerformance(); } catch { }
                 return Apply(target, preferGpu, duration, planApplied);
