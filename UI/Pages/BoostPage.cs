@@ -251,7 +251,9 @@ public sealed partial class MainForm
             var baseline = await Task.Run(() => services.Benchmark.Measure(target.Id, target.Name, CancellationToken.None));
 
             benchmarkLabel.Text = Loc.Format(S.BenchmarkAfterStage, SessionBenchmarkService.WindowSeconds);
-            services.Performance.Apply(target, preferGpu: true, SelectedDuration());
+            // The same entry point the Boost button and the watcher use: the session begins before
+            // anything is applied, so the measured window is a real session and not a half one.
+            services.Performance.Start(target, preferGpu: true, SelectedDuration());
             sessionStateRefresh?.Invoke();
 
             var after = await Task.Run(() => services.Benchmark.Measure(target.Id, target.Name, CancellationToken.None));

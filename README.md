@@ -31,7 +31,7 @@ GameLagDoctor is a Windows desktop utility for checking hardware and system heal
 | **Diagnostics** | Disk space, high-resource processes, device status, startup entries, Windows SFC/DISM health checks, a timer-latency probe, and DPC counters. The scan reports findings; it does not delete or repair files on its own. |
 | **Live monitor** | Real frame rate from Intel's PresentMon: FPS, 1% and 0.1% lows, average and worst frametime, and a frametime chart scaled to your display's real refresh rate. It also names the limit it reads (GPU, CPU, or neither) and shows the numbers behind that reading. |
 | **Gaming performance** | A temporary Windows power-plan and process-priority session with an optional timer. Everything it changes is journalled and put back when you stop it, when the game closes, or when the app exits. A before-and-after measurement runs two one-minute windows on the same game and reports the honest difference, including none. |
-| **What is competing** | The top CPU and disk consumers right now, by real per-process counters. A Windows service can be paused for the session and is started again when the session ends. Your own applications are listed and never touched. |
+| **What is competing** | The top CPU and disk consumers right now, by real per-process counters. A Windows service can be paused here; it starts again when the app exits, or when you start it yourself. Your own applications are listed and never touched. |
 | **Game profiles** | Save a game once. When it starts, the app prepares it automatically and puts everything back when it closes. The overlay can follow the profile. |
 | **Overlay** | A small always-on-top panel over the game with the numbers you pick: FPS, 1% low, frametime, worst frame. Draggable, position remembered per monitor, and click-through while locked. |
 | **Background watcher** | The same watcher with no window: a tray icon and an optional start-with-Windows entry, so saved games are prepared without opening the app. |
@@ -171,7 +171,7 @@ GameLagDoctor برنامج لويندوز بيساعدك تتابع استهلا
 - **فحص المشاكل:** مساحة الأقراص والبرامج الأكثر استهلاكًا وحالة الأجهزة وبرامج بدء التشغيل وفحص ملفات ويندوز بأدوات SFC وDISM، وكمان قياس تأخير المؤقت وعدّادات DPC. الفحص بيعرض النتائج ومش بيمسح أو يصلّح ملفات تلقائيًا.
 - **المراقبة المباشرة:** FPS حقيقي من أداة PresentMon بتاعة إنتل، مع أقل 1% وأقل 0.1% ومتوسط وأوحش زمن إطار، ورسم بياني بمقياس معدل تحديث شاشتك الحقيقي، وتحديد مصدر الحد (كرت الشاشة أو المعالج) بالأرقام اللي اتبنى عليها.
 - **أداء الألعاب:** جلسة مؤقتة لخطة الطاقة وأولوية البرنامج، مع مؤقت اختياري واسترجاع كل الإعدادات عند الإيقاف أو إغلاق اللعبة أو البرنامج. وفيه قياس قبل وبعد على نفس اللعبة، وبيقول الفرق الحقيقي حتى لو كان صفر.
-- **إيه اللي بينافس الجهاز:** أكتر البرامج استهلاكًا للمعالج والقرص دلوقتي بأرقام حقيقية. خدمة ويندوز ممكن تتوقف للجلسة وترجع بعدها، وبرامجك بتتعرض بس وعمرها ما تتلمس.
+- **إيه اللي بينافس الجهاز:** أكتر البرامج استهلاكًا للمعالج والقرص دلوقتي بأرقام حقيقية. خدمة ويندوز ممكن تتوقف من هنا، وترجع تشتغل لما تقفل البرنامج أو لما تشغلها بنفسك. وبرامجك بتتعرض بس وعمرها ما تتلمس.
 - **بروفايلات الألعاب:** احفظ اللعبة مرة واحدة، وأول ما تفتح اللعبة البرنامج يجهّزها أوتوماتيك ويرجّع كل حاجة لما تقفل.
 - **الأوفرلاي:** بانل صغير فوق اللعبة فيه الأرقام اللي تختارها، بيتسحب وبيتذكر مكانه على كل شاشة، والكليكات بتعديه وهو مقفول.
 - **المراقب في الخلفية:** نفس المراقب من غير نافذة، بأيقونة في التراي واختيار البدء مع ويندوز، عشان يجهّز ألعابك من غير ما تفتح البرنامج.

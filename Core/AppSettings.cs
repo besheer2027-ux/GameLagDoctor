@@ -17,6 +17,16 @@ public sealed class AppSettings
         set => registry.WriteString(RegistryHive.CurrentUser, Root, "Language", value ? "en-US" : "ar-EG");
     }
 
+    /// <summary>
+    /// Set once the old HKCU Run value has been looked for, so a value he deliberately re-creates
+    /// later is not removed again at every startup.
+    /// </summary>
+    public bool LegacyRunValueChecked
+    {
+        get => registry.ReadString(RegistryHive.CurrentUser, Root, "LegacyRunChecked") == "yes";
+        set => registry.WriteString(RegistryHive.CurrentUser, Root, "LegacyRunChecked", value ? "yes" : "no");
+    }
+
     /// <summary>Whether a session stops itself when its timer ends. Read by the background watcher too.</summary>
     public bool StopSessionAutomatically
     {

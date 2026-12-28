@@ -140,7 +140,13 @@ public sealed class StartupRegistrationService
         {
             var existing = registry.ReadString(RegistryHive.CurrentUser, RunKey, RunValue);
             if (string.IsNullOrWhiteSpace(existing)) return false;
-            if (!existing!.Contains("GameLagDoctor", StringComparison.OrdinalIgnoreCase)) return false;
+            // Only this app's own old entry: it has to be our executable and carry the background
+            // argument. A Run value he made himself for a portable copy points somewhere else.
+            var ours = ExecutablePath;
+            var pointsAtUs = !string.IsNullOrWhiteSpace(ours) &&
+                             existing!.Contains(ours!, StringComparison.OrdinalIgnoreCase);
+            var backgroundEntry = existing!.Contains(BackgroundArgument, StringComparison.OrdinalIgnoreCase);
+            if (!pointsAtUs && !backgroundEntry) return false;
             var removed = registry.DeleteValue(RegistryHive.CurrentUser, RunKey, RunValue);
             if (removed) Core.AppLog.Current.Info("removed the old start-with-Windows Run value");
             return removed;
