@@ -612,4 +612,15 @@ public static class S
     public static string BackgroundStillWatching => Loc.T("BackgroundStillWatching");
     public static string CrashTitle => Loc.T("CrashTitle");
     public static string CrashBody => Loc.T("CrashBody");
+    public static string UpdatesTitle => Loc.T("UpdatesTitle");
+    public static string UpdatesIntro => Loc.T("UpdatesIntro");
+    public static string UpdatesNoSignature => Loc.T("UpdatesNoSignature");
+    public static string UpdateCheckButton => Loc.T("UpdateCheckButton");
+    public static string UpdateOpenRelease => Loc.T("UpdateOpenRelease");
+    public static string UpdateChecking => Loc.T("UpdateChecking");
+    public static string UpdateUpToDate => Loc.T("UpdateUpToDate");
+    public static string UpdateAvailable => Loc.T("UpdateAvailable");
+    public static string UpdateNoReleases => Loc.T("UpdateNoReleases");
+    public static string UpdateFailed => Loc.T("UpdateFailed");
+    public static string UpdateCurrent => Loc.T("UpdateCurrent");
 }

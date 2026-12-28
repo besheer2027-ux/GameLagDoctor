@@ -603,5 +603,16 @@
   "BackgroundExit": "Exit",
   "BackgroundStillWatching": "Still watching in the tray. Right-click the tray icon to exit.",
   "CrashTitle": "GameLagDoctor stopped unexpectedly",
-  "CrashBody": "Something failed: {0}\n\nA report was written to:\n{1}\n\nSend that file along with what you were doing."
+  "CrashBody": "Something failed: {0}\n\nA report was written to:\n{1}\n\nSend that file along with what you were doing.",
+  "UpdatesTitle": "Updates",
+  "UpdatesIntro": "Checks this project's GitHub releases for a newer version. It never downloads or installs anything by itself.",
+  "UpdatesNoSignature": "There is no code-signing certificate yet, so a release file cannot be checked as signed. This check only tells you when a newer version exists and gives you the release page.",
+  "UpdateCheckButton": "Check for updates",
+  "UpdateOpenRelease": "Open the release page",
+  "UpdateChecking": "Checking the GitHub releases…",
+  "UpdateUpToDate": "You are on the newest published version ({0}).",
+  "UpdateAvailable": "A newer version is published: {0}, released {1}. Open the release page to download it.",
+  "UpdateNoReleases": "No release has been published yet, so there is nothing newer to install.",
+  "UpdateFailed": "The check could not finish: {0}",
+  "UpdateCurrent": "This build: {0}"
 }

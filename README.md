@@ -8,8 +8,9 @@
 [![Windows 10+](https://img.shields.io/badge/Windows-10%2B-147DCE?logo=windows&logoColor=white)](https://www.microsoft.com/windows)
 [![Architectures](https://img.shields.io/badge/Builds-x64%20%7C%20x86-5865F2)](#get-the-app)
 [![Language](https://img.shields.io/badge/UI-English%20%7C%20Egyptian%20Arabic-159B78)](#languages)
+[![License](https://img.shields.io/badge/License-MIT-3DA639)](LICENSE)
 
-**Know what your PC is doing. Make practical changes. Keep control.**
+**Know what your PC is doing. Measure what changed. Keep control.**
 
 [Get the app](#get-the-app) · [Features](#what-it-does) · [Build from source](#build-from-source) · [العربية](#العربية)
 
@@ -17,9 +18,9 @@
 
 ---
 
-GameLagDoctor is a Windows desktop utility for checking hardware and system health, monitoring live CPU and memory use, and applying reversible Windows gaming settings. It is built with .NET 10 and Windows Forms, with English and Egyptian Arabic interfaces.
+GameLagDoctor is a Windows desktop utility for checking hardware and system health, measuring real frame rate while you play, and applying reversible Windows gaming settings. It is built with .NET 10 and Windows Forms, with English and Egyptian Arabic interfaces.
 
-> **Straight talk:** GameLagDoctor does not overclock a CPU or GPU, change voltage, bypass thermal limits, or promise extra FPS. Those controls vary by exact hardware, firmware, cooling, and vendor software. The app sticks to Windows settings it can apply and restore.
+> **Straight talk:** GameLagDoctor does not overclock a CPU or GPU, change voltage, bypass thermal limits, or promise extra FPS. Those controls vary by exact hardware, firmware, cooling, and vendor software. The app sticks to Windows settings it can apply and restore, and it only reports a gain it measured on your machine.
 
 ## What it does
 
@@ -27,10 +28,24 @@ GameLagDoctor is a Windows desktop utility for checking hardware and system heal
 | --- | --- |
 | **Live overview** | CPU and memory usage, Windows architecture, and quick links to the main tools. |
 | **Device details** | Hardware and Windows information exposed by the system, including processor, motherboard, BIOS, memory, graphics, storage, and network adapters. |
-| **Diagnostics** | Disk space, high-resource processes, device status, startup entries, and Windows SFC/DISM health checks. The scan reports findings; it does not automatically delete or repair files. |
-| **Gaming performance** | A temporary Windows power-plan and process-priority session, with saved settings restored when stopped, when the selected app exits, or when GameLagDoctor closes. GPU preference is a Windows preference for the app's next launch. |
+| **Diagnostics** | Disk space, high-resource processes, device status, startup entries, Windows SFC/DISM health checks, a timer-latency probe, and DPC counters. The scan reports findings; it does not delete or repair files on its own. |
+| **Live monitor** | Real frame rate from Intel's PresentMon: FPS, 1% and 0.1% lows, average and worst frametime, and a frametime chart scaled to your display's real refresh rate. It also names the limit it reads (GPU, CPU, or neither) and shows the numbers behind that reading. |
+| **Gaming performance** | A temporary Windows power-plan and process-priority session with an optional timer. Everything it changes is journalled and put back when you stop it, when the game closes, or when the app exits. A before-and-after measurement runs two one-minute windows on the same game and reports the honest difference, including none. |
+| **What is competing** | The top CPU and disk consumers right now, by real per-process counters. A Windows service can be paused for the session and is started again when the session ends. Your own applications are listed and never touched. |
+| **Game profiles** | Save a game once. When it starts, the app prepares it automatically and puts everything back when it closes. The overlay can follow the profile. |
+| **Overlay** | A small always-on-top panel over the game with the numbers you pick: FPS, 1% low, frametime, worst frame. Draggable, position remembered per monitor, and click-through while locked. |
+| **Background watcher** | The same watcher with no window: a tray icon and an optional start-with-Windows entry, so saved games are prepared without opening the app. |
 | **Security** | Quick and full scans through Microsoft Defender already installed in Windows. |
-| **Comfort** | English/Egyptian Arabic UI, dark, light and a warm eye-comfort appearance, readable layout, and a live scan timer. |
+| **Comfort** | English/Egyptian Arabic UI, dark, light and a warm eye-comfort appearance, and a navigation timing meter. |
+| **Updates** | A check of this project's GitHub releases. It tells you when a newer version exists and links to it; it never downloads or installs anything by itself. |
+
+## How the app protects your machine
+
+- **One journal for every change.** Power plan, CPU priority, GPU preference, network values, processor settings and paused services are all recorded with their previous values before they are written.
+- **Restored on the way out.** Stopping a session, the game closing, closing the app, or the next launch after a crash all put the machine back. The order matters and the app follows it.
+- **Uninstall restores too.** The uninstaller runs `GameLagDoctor.exe --restore-all` before it removes any file.
+- **No driver, no injection.** The overlay draws its own window and reads the frame numbers the app already measured. Nothing is hooked into, or written into, another process.
+- **No silent self-update.** The app never downloads a release by itself.
 
 ## Get the app
 
@@ -38,7 +53,17 @@ GameLagDoctor is a Windows desktop utility for checking hardware and system heal
 
 1. Open the Releases page and download `GameLagDoctor-win64.zip`.
 2. Extract the ZIP to any folder you can write to, for example `C:\Users\<you>\GameLagDoctor`.
-3. Run `GameLagDoctor.exe`. Windows asks for administrator permission, because the diagnostics need it. The app is not code-signed, so SmartScreen may warn you the first time; choose **More info** then **Run anyway**.
+3. Run `GameLagDoctor.exe`. Windows asks for administrator permission, because the diagnostics need it. The app is not code-signed yet, so SmartScreen may warn you the first time; choose **More info** then **Run anyway**.
+
+### Installer
+
+`installer/GameLagDoctor.iss` builds a setup program with Inno Setup 6:
+
+- a per-user install by default, with no administrator prompt, and an optional machine-wide install;
+- no runtime download: the payload is the self-contained build, so setup works offline on a machine with no .NET installed;
+- an uninstall that restores everything the app could have left applied, and removes the start-with-Windows entry.
+
+Build the payload first with `./build-release.ps1`, then compile the script with Inno Setup, pointing it at the published folder.
 
 ### Want the newest build before it becomes a release?
 
@@ -73,13 +98,36 @@ Use `win-x86` instead of `win-x64` for a 32-bit build. To create both architectu
 ./build-release.ps1
 ```
 
+Every user-visible string lives in `Resources/Strings_en.json` and `Resources/Strings_ar.json`. After changing either file, regenerate the typed accessors:
+
+```powershell
+python3 tools/generate-strings.py
+```
+
+The script refuses to run when the two files disagree on their keys, so a string cannot ship in one language only.
+
+## Where the app keeps its files
+
+Everything is under `%LOCALAPPDATA%\GameLagDoctor`:
+
+| File | What it holds |
+| --- | --- |
+| `journal.json` | Every change that is currently applied, with the value to put back. |
+| `profiles.json` | Saved games and the master auto-apply switch. |
+| `overlay.json` | Overlay position per monitor, size, background and the numbers shown. |
+| `logs\gamelagdoctor-<date>.log` | One file per day, a week kept. |
+| `logs\crash-<date>.txt` | A crash report with version, Windows build, framework, stack and the end of the log. |
+| `ai-key.bin`, `ai-usage.json` | The AI assistant key and today's usage count, if you use the assistant. |
+
+Preferences that 1.9.1 already stored stay in `HKCU\Software\GameLagDoctor`, so upgrading keeps your language, theme and saved contact number. The optional start-with-Windows entry is a single value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, created and removed only by its own checkbox or by the uninstaller.
+
 ## Privacy and safety
 
-- The app does not include analytics or upload scan reports.
-- Diagnostics use Windows information and tools on the local PC. Microsoft Defender scans are started through Windows Security.
-- The app asks Windows for administrator permission at launch, because the diagnostics and repair checks need it.
-- Performance settings are temporary and are designed to restore their previous values. Keep the app open while a performance session is active.
-- A public source repository has **no reuse license** until its owner adds one. See [Choose a License](https://choosealicense.com/) before redistributing or accepting outside contributions.
+- The app has no analytics and uploads no scan reports.
+- Diagnostics use Windows information and tools on the local PC. Defender scans are started through Windows Security.
+- The only network calls the app makes are the ones you start: the AI assistant when you ask it something, the update check when you press it, and opening the release or WhatsApp page in your browser.
+- The app asks Windows for administrator permission at launch, because the diagnostics and the performance session need it.
+- Performance settings are temporary and are designed to restore their previous values. Keep the app open while a session is active, or use the background watcher.
 
 ## Contact button
 
@@ -94,15 +142,15 @@ Advanced: setting a user environment variable named `GAME_LAG_DOCTOR_WHATSAPP` t
 - English
 - Egyptian Arabic (العربية المصرية)
 
-Choose the language and light/dark appearance from the top right of the app. Preferences are stored for the current Windows user.
+Choose the language and the appearance from the top right of the app. Preferences are stored for the current Windows user.
 
 ## Contributing
 
-Issues and pull requests are welcome. Please include Windows version, app version, steps to reproduce, and relevant error text. Remove personal information from screenshots and diagnostic reports before posting.
+Issues and pull requests are welcome. Please include Windows version, app version, steps to reproduce, and the relevant lines from `%LOCALAPPDATA%\GameLagDoctor\logs`. Remove personal information from screenshots and diagnostic reports before posting.
 
 ## License
 
-No license has been selected yet. Until a license is added, the public availability of this repository does not grant permission to reuse, modify, or redistribute the code.
+MIT. See [LICENSE](LICENSE). Third-party components and their licences, including PresentMon and the .NET runtime, are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ---
 
@@ -110,18 +158,32 @@ No license has been selected yet. Until a license is added, the public availabil
 
 ## العربية
 
-GameLagDoctor برنامج لويندوز بيساعدك تتابع استهلاك المعالج والرام، تعرف مواصفات جهازك، وتعمل فحوصات على ويندوز. كمان بيوفر إعدادات عملية للألعاب تقدر ترجعها بسهولة.
+GameLagDoctor برنامج لويندوز بيساعدك تتابع استهلاك المعالج والرام، تعرف مواصفات جهازك، وتقيس الـ FPS الحقيقي وانت بتلعب، وتعمل إعدادات ألعاب ترجعها بسهولة.
 
-> **بوضوح:** البرنامج مش بيكسر سرعة المعالج أو كرت الشاشة، ومش بيغيّر الفولت أو يتخطى حدود الحرارة، ومش بيضمن زيادة FPS. ده بيعتمد على موديل القطعة والبيوس والتبريد وأدوات الشركة المصنّعة؛ البرنامج بيستخدم إعدادات ويندوز اللي يقدر يطبقها ويرجعها.
+> **بوضوح:** البرنامج مش بيكسر سرعة المعالج أو كرت الشاشة، ومش بيغيّر الفولت أو يتخطى حدود الحرارة، ومش بيضمن زيادة FPS. ده بيعتمد على موديل القطعة والبيوس والتبريد وأدوات الشركة المصنّعة؛ البرنامج بيستخدم إعدادات ويندوز اللي يقدر يطبقها ويرجعها، ومش بيقول إن فيه تحسن غير لو قاسه على جهازك.
 
 ### المميزات
 
 - **متابعة مباشرة:** استخدام المعالج والرام ومعمارية ويندوز.
 - **معلومات الجهاز:** المعالج واللوحة الأم والبيوس والرام وكروت الشاشة والأقراص والشبكة، حسب البيانات المتاحة من ويندوز.
-- **فحص المشاكل:** مساحة الأقراص والبرامج الأكثر استهلاكًا وحالة الأجهزة وبرامج بدء التشغيل وفحص ملفات ويندوز بأدوات SFC وDISM. الفحص بيعرض النتائج ومش بيمسح أو يصلّح ملفات تلقائيًا.
-- **أداء الألعاب:** جلسة مؤقتة لخطة الطاقة وأولوية البرنامج، مع استرجاع الإعدادات عند الإيقاف أو إغلاق اللعبة أو البرنامج. اختيار كرت الشاشة من ويندوز بيتطبق عند التشغيل التالي للتطبيق.
+- **فحص المشاكل:** مساحة الأقراص والبرامج الأكثر استهلاكًا وحالة الأجهزة وبرامج بدء التشغيل وفحص ملفات ويندوز بأدوات SFC وDISM، وكمان قياس تأخير المؤقت وعدّادات DPC. الفحص بيعرض النتائج ومش بيمسح أو يصلّح ملفات تلقائيًا.
+- **المراقبة المباشرة:** FPS حقيقي من أداة PresentMon بتاعة إنتل، مع أقل 1% وأقل 0.1% ومتوسط وأوحش زمن إطار، ورسم بياني بمقياس معدل تحديث شاشتك الحقيقي، وتحديد مصدر الحد (كرت الشاشة أو المعالج) بالأرقام اللي اتبنى عليها.
+- **أداء الألعاب:** جلسة مؤقتة لخطة الطاقة وأولوية البرنامج، مع مؤقت اختياري واسترجاع كل الإعدادات عند الإيقاف أو إغلاق اللعبة أو البرنامج. وفيه قياس قبل وبعد على نفس اللعبة، وبيقول الفرق الحقيقي حتى لو كان صفر.
+- **إيه اللي بينافس الجهاز:** أكتر البرامج استهلاكًا للمعالج والقرص دلوقتي بأرقام حقيقية. خدمة ويندوز ممكن تتوقف للجلسة وترجع بعدها، وبرامجك بتتعرض بس وعمرها ما تتلمس.
+- **بروفايلات الألعاب:** احفظ اللعبة مرة واحدة، وأول ما تفتح البرنامج يجهّزها أوتوماتيك ويرجّع كل حاجة لما تقفل.
+- **الأوفرلاي:** بانل صغير فوق اللعبة فيه الأرقام اللي تختارها، بيتسحب وبيتذكر مكانه على كل شاشة، والكليكات بتعديه وهو مقفول.
+- **المراقب في الخلفية:** نفس المراقب من غير نافذة، بأيقونة في التراي واختيار البدء مع ويندوز، عشان يجهّز ألعابك من غير ما تفتح البرنامج.
 - **الحماية:** تشغيل فحص سريع أو كامل باستخدام Microsoft Defender الموجود في ويندوز.
-- **تجربة استخدام مريحة:** إنجليزي وعربي مصري، مظهر داكن وفاتح ومظهر مريح للعين، وتصميم واضح ومؤقت مباشر للفحص.
+- **تجربة استخدام مريحة:** إنجليزي وعربي مصري، مظهر داكن وفاتح ومظهر مريح للعين.
+- **التحديثات:** فحص إصدارات المشروع على GitHub، بيقولك لما يبقى فيه نسخة أحدث ويديك اللينك، وعمره ما بينزّل أو يثبّت حاجة لوحده.
+
+### حماية جهازك
+
+- **سجل واحد لكل تغيير:** خطة الطاقة وأولوية المعالج واختيار كرت الشاشة وقيم الشبكة وإعدادات المعالج والخدمات المتوقفة، كلها بتتسجل بقيمتها القديمة قبل ما تتغير.
+- **الاسترجاع عند الخروج:** إيقاف الجلسة أو إغلاق اللعبة أو إغلاق البرنامج أو التشغيل اللي بعد انهيار، كلهم بيرجّعوا الجهاز زي ما كان.
+- **إلغاء التثبيت بيرجّع كمان:** المثبّت بيشغّل `GameLagDoctor.exe --restore-all` قبل ما يمسح أي ملف.
+- **مفيش درايفر ومفيش حقن:** الأوفرلاي بيرسم نافذته بنفسه وبيقرأ الأرقام اللي البرنامج قاسها. مفيش أي حاجة بتتحقن في عملية تانية.
+- **مفيش تحديث صامت:** البرنامج مش بينزّل إصدار لوحده.
 
 ### تنزيل البرنامج
 
@@ -129,7 +191,11 @@ GameLagDoctor برنامج لويندوز بيساعدك تتابع استهلا
 
 1. افتح صفحة Releases ونزّل `GameLagDoctor-win64.zip`.
 2. فك الضغط في أي فولدر تقدر تكتب فيه، مثلًا `C:\Users\<اسمك>\GameLagDoctor`.
-3. شغّل `GameLagDoctor.exe`. ويندوز هيطلب صلاحية مسؤول لأن الفحوصات محتاجاها. البرنامج مش موقّع بشهادة، فممكن SmartScreen يحذّرك أول مرة؛ اختار **More info** وبعدها **Run anyway**.
+3. شغّل `GameLagDoctor.exe`. ويندوز هيطلب صلاحية مسؤول لأن الفحوصات محتاجاها. البرنامج لسه مش موقّع بشهادة، فممكن SmartScreen يحذّرك أول مرة؛ اختار **More info** وبعدها **Run anyway**.
+
+### المثبّت
+
+ملف `installer/GameLagDoctor.iss` بيبني مثبّت بـ Inno Setup 6: تثبيت للمستخدم الحالي بشكل افتراضي من غير طلب صلاحية مسؤول، واختيار تثبيت لكل الجهاز لو حبيت، ومن غير أي تنزيل لوقت التثبيت، وإلغاء التثبيت بيرجّع كل حاجة البرنامج ممكن يكون طبقها.
 
 ### عايز أحدث نسخة قبل ما تنزل كإصدار؟
 
@@ -151,15 +217,19 @@ cd GameLagDoctor
 ./build-release.ps1
 ```
 
-السكربت بيبني نسختي 64 و32 بت وبيجهز حزمة التثبيت.
+السكربت بيبني نسختي 64 و32 بت وبيجهز حزمة التثبيت. كل نص ظاهر في البرنامج موجود في `Resources/Strings_en.json` و`Resources/Strings_ar.json`، وبعد أي تعديل شغّل `python3 tools/generate-strings.py`.
+
+### ملفات البرنامج
+
+كلها في `%LOCALAPPDATA%\GameLagDoctor`: السجل `journal.json`، وبروفايلات الألعاب `profiles.json`، وإعدادات الأوفرلاي `overlay.json`، والسجلات وتقارير الانهيار في فولدر `logs`. إعدادات اللغة والمظهر والرقم المحفوظ فضلت في `HKCU\Software\GameLagDoctor` زي النسخة 1.9.1.
 
 ### الخصوصية والأمان
 
 - البرنامج مش بيجمع تحليلات ومش بيرفع تقارير الفحص.
 - الفحوصات بتستخدم بيانات وأدوات ويندوز على نفس الجهاز. فحص الفيروسات بيتم عن طريق Microsoft Defender.
-- البرنامج بيطلب صلاحية مسؤول من ويندوز وقت التشغيل، لأن الفحوصات وإصلاح الملفات محتاجينها.
-- إعدادات الأداء مؤقتة، وسيب البرنامج مفتوح طول الجلسة عشان يقدر يرجع الإعدادات القديمة.
-- المستودع متاح للعامة، لكن لسه مفيش ترخيص لإعادة استخدام الكود أو تعديله أو إعادة توزيعه.
+- الشبكة بتتستخدم بس في اللي انت بتبدأه: المساعد الذكي لما تسأله، وفحص التحديثات لما تدوس عليه، وفتح صفحة الإصدار أو واتساب في المتصفح.
+- البرنامج بيطلب صلاحية مسؤول من ويندوز وقت التشغيل، لأن الفحوصات وجلسة الأداء محتاجينها.
+- إعدادات الأداء مؤقتة، وسيب البرنامج مفتوح طول الجلسة أو استخدم المراقب في الخلفية.
 
 ### زر واتساب
 
@@ -168,6 +238,10 @@ cd GameLagDoctor
 أول مرة تضغط زر التواصل في القايمة الجانبية، البرنامج هيطلب منك الرقم مرة واحدة (بكود الدولة وأرقام بس) ويحفظه للمستخدم الحالي في ويندوز (في `HKCU\Software\GameLagDoctor`). وبعدها بيفتح الشات على طول. لو عايز تغيّره، امسح القيمة المحفوظة من نفس المفتاح واضغط الزر تاني.
 
 للمتقدّمين: لسه ينفع تحدد متغير بيئة للمستخدم اسمه `GAME_LAG_DOCTOR_WHATSAPP` بالرقم الدولي (أرقام بس) كبديل، والرقم المحفوظ جوه البرنامج بيكون له الأولوية.
+
+### الترخيص
+
+MIT، شوف ملف `LICENSE`. ومكونات الطرف الثالث وتراخيصها، زي PresentMon وبيئة .NET، موجودة في `THIRD-PARTY-NOTICES.md`.
 
 </div>
 

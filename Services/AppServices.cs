@@ -40,6 +40,7 @@ public sealed class AppServices
     public GameProfileService Profiles { get; }
     public StartupRegistrationService Startup { get; }
     public AutoApplyService AutoApply { get; }
+    public UpdateService Updates { get; }
 
     private AppServices()
     {
@@ -70,6 +71,7 @@ public sealed class AppServices
         Profiles = new GameProfileService(AppPaths.ProfilesFile);
         Startup = new StartupRegistrationService(Registry);
         AutoApply = new AutoApplyService(Profiles, Performance, Frames);
+        Updates = new UpdateService();
     }
 
     /// <summary>Restores the saved language before the first window is built.</summary>
