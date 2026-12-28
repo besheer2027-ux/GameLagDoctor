@@ -23,18 +23,21 @@ public sealed partial class MainForm
 
         cpuNumber = new Label { Text = "—", Font = new Font("Segoe UI", 32, FontStyle.Bold), ForeColor = accent, AutoSize = true };
         ramNumber = new Label { Text = "—", Font = new Font("Segoe UI", 32, FontStyle.Bold), ForeColor = accent, AutoSize = true };
-        cards.Controls.Add(Metric(S.CPULoad, cpuNumber, S.LiveProcessorUsage, "◉"), 0, 0);
-        cards.Controls.Add(Metric(S.Memory, ramNumber, S.RAMCurrentlyInUse, "▤"), 1, 0);
+        cards.Controls.Add(Metric(S.CPULoad, cpuNumber, S.LiveProcessorUsage, NavGlyph.Processor), 0, 0);
+        cards.Controls.Add(Metric(S.Memory, ramNumber, S.RAMCurrentlyInUse, NavGlyph.Memory), 1, 0);
         cards.Controls.Add(Metric(S.System,
-            new Label { Text = Environment.Is64BitOperatingSystem ? S.Architecture64 : S.Architecture32, Font = new Font("Segoe UI", 28, FontStyle.Bold), ForeColor = accent, AutoSize = true },
-            $"{Environment.ProcessorCount} {S.LogicalProcessors}", "▣"), 2, 0);
+            new Label { Text = Environment.Is64BitOperatingSystem ? S.Architecture64 : S.Architecture32, Font = new Font("Segoe UI", 32, FontStyle.Bold), ForeColor = accent, AutoSize = true },
+            $"{Environment.ProcessorCount} {S.LogicalProcessors}", NavGlyph.System), 2, 0);
         body.Controls.Add(cards);
 
         var overview = Card(S.YourDeviceAtAGlance);
         AddParagraph(overview, S.GameLagDoctorBringsSystemInformationHealthChecks);
         var actions = new FlowLayoutPanel { AutoSize = true, BackColor = CardColor, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 8, 0, 0) };
-        actions.Controls.Add(Action(S.ViewDeviceDetails, () => ShowPage("device")));
-        actions.Controls.Add(Action(S.RunDiagnostics, () => ShowPage("diagnostics")));
+        // One primary action per page, and it is the only one that changes anything: the gaming
+        // session is what the app is for, and the other two only read and report. Three equally
+        // filled buttons gave the eye nowhere to land.
+        actions.Controls.Add(SecondaryAction(S.ViewDeviceDetails, () => ShowPage("device")));
+        actions.Controls.Add(SecondaryAction(S.RunDiagnostics, () => ShowPage("diagnostics")));
         actions.Controls.Add(Action(S.GamingSettings, () => ShowPage("boost")));
         AddContent(overview, actions);
         body.Controls.Add(overview);

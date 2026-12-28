@@ -116,11 +116,14 @@ public sealed partial class MainForm
         averageValue = MetricValue();
         worstValue = MetricValue();
         fpsFoot = MetricFoot(string.Empty);
-        metrics.Controls.Add(Metric(S.FpsMetric, fpsValue, fpsFoot, "▶"), 0, 0);
-        metrics.Controls.Add(Metric(S.OnePercentLowMetric, onePercentValue, "", "▤"), 1, 0);
-        metrics.Controls.Add(Metric(S.PointOnePercentLowMetric, pointOnePercentValue, "", "▥"), 2, 0);
-        metrics.Controls.Add(Metric(S.AverageFrameTimeMetric, averageValue, "", "◷"), 3, 0);
-        metrics.Controls.Add(Metric(S.WorstFrameMetric, worstValue, "", "▲"), 4, 0);
+        // No glyphs on these five: they were the same symbol-font characters as the overview's, and
+        // icons live in one place now - the sidebar and the three overview cards - instead of
+        // half-converted.
+        metrics.Controls.Add(Metric(S.FpsMetric, fpsValue, fpsFoot), 0, 0);
+        metrics.Controls.Add(Metric(S.OnePercentLowMetric, onePercentValue, ""), 1, 0);
+        metrics.Controls.Add(Metric(S.PointOnePercentLowMetric, pointOnePercentValue, ""), 2, 0);
+        metrics.Controls.Add(Metric(S.AverageFrameTimeMetric, averageValue, ""), 3, 0);
+        metrics.Controls.Add(Metric(S.WorstFrameMetric, worstValue, ""), 4, 0);
         AddContent(capture, metrics);
 
         frametimeChart = new FrametimeChart

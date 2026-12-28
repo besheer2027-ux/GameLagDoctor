@@ -2,7 +2,7 @@ using System.Drawing.Drawing2D;
 
 namespace GameLagDoctor.UI;
 
-internal enum NavGlyph { Home, Device, Diagnostics, LiveMonitor, Boost, Profiles, Network, Assistant, Security }
+internal enum NavGlyph { Home, Device, Diagnostics, LiveMonitor, Boost, Profiles, Network, Assistant, Security, Processor, Memory, System }
 
 /// <summary>One sidebar entry: icon, label, hover tint and the pulse dot on the active page.</summary>
 internal sealed class NavButton : Control
@@ -159,6 +159,34 @@ internal static class NavIcons
                 path.AddLine(9.8f, 9.2f, 12f, 2.5f);
                 path.CloseFigure();
                 g.DrawPath(pen, path);
+                break;
+            case NavGlyph.Processor:
+                // A chip with its pins, drawn at the same weight as the sidebar set.
+                using (var die = UiGeometry.RoundedPath(new Rectangle(7, 7, 10, 10), 2)) g.DrawPath(pen, die);
+                g.DrawLine(pen, 10f, 7f, 10f, 4f);
+                g.DrawLine(pen, 14f, 7f, 14f, 4f);
+                g.DrawLine(pen, 10f, 17f, 10f, 20f);
+                g.DrawLine(pen, 14f, 17f, 14f, 20f);
+                g.DrawLine(pen, 7f, 10f, 4f, 10f);
+                g.DrawLine(pen, 7f, 14f, 4f, 14f);
+                g.DrawLine(pen, 17f, 10f, 20f, 10f);
+                g.DrawLine(pen, 17f, 14f, 20f, 14f);
+                break;
+            case NavGlyph.Memory:
+                // A memory module: body, three chips, and the contact pins along the bottom.
+                using (var body = UiGeometry.RoundedPath(new Rectangle(3, 7, 18, 9), 2)) g.DrawPath(pen, body);
+                g.DrawLine(pen, 8f, 10f, 8f, 13f);
+                g.DrawLine(pen, 12f, 10f, 12f, 13f);
+                g.DrawLine(pen, 16f, 10f, 16f, 13f);
+                g.DrawLine(pen, 7f, 16f, 7f, 19f);
+                g.DrawLine(pen, 12f, 16f, 12f, 19f);
+                g.DrawLine(pen, 17f, 16f, 17f, 19f);
+                break;
+            case NavGlyph.System:
+                // Three stacked layers: the machine's parts seen as one system.
+                using (var top = UiGeometry.RoundedPath(new Rectangle(4, 4, 16, 5), 1)) g.DrawPath(pen, top);
+                using (var middle = UiGeometry.RoundedPath(new Rectangle(4, 10, 16, 5), 1)) g.DrawPath(pen, middle);
+                using (var bottom = UiGeometry.RoundedPath(new Rectangle(4, 16, 16, 4), 1)) g.DrawPath(pen, bottom);
                 break;
             case NavGlyph.Security:
                 path.AddLine(12f, 3f, 19.5f, 6f);

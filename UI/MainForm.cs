@@ -774,12 +774,12 @@ public sealed partial class MainForm : Form
         return button;
     }
 
-    private Control Metric(string title, Label value, string foot, string glyph) => Metric(title, value, MetricFoot(foot), glyph);
+    private Control Metric(string title, Label value, string foot, NavGlyph? glyph = null) => Metric(title, value, MetricFoot(foot), glyph);
 
     /// <summary>A foot line the page can keep updating, for a figure that changes while the page is open.</summary>
     private Label MetricFoot(string text) => new() { Text = text, ForeColor = SecondaryText, Font = new Font("Segoe UI", 9.5f), Dock = DockStyle.Bottom, Height = 28 };
 
-    private Control Metric(string title, Label value, Label footLabel, string glyph)
+    private Control Metric(string title, Label value, Label footLabel, NavGlyph? glyph = null)
     {
         var box = new Panel { Dock = DockStyle.Fill, Height = 150, BackColor = CardColor, Margin = new Padding(0, 0, 14, 0), Padding = new Padding(22, 18, 22, 18) };
         box.SizeChanged += (_, _) => UiGeometry.ApplyRoundedRegion(box, 16);
@@ -797,15 +797,18 @@ public sealed partial class MainForm : Form
         // column of its own below the title's baseline, which is what made the three cards look
         // unaligned next to each other.
         var head = new Panel { Dock = DockStyle.Top, Height = 24, BackColor = CardColor, RightToLeft = RightToLeft.No };
-        var glyphLabel = new Label
+        // Drawn with the sidebar's own icon routine, at the same stroke weight, in a fixed 20px box
+        // centred on the title's row. It used to be a character from a symbol font, which brought
+        // its own weight and its own baseline with it.
+        if (glyph is { } drawn)
         {
-            Text = glyph,
-            ForeColor = accent,
-            Font = new Font("Segoe UI Symbol", 12, FontStyle.Bold),
-            Dock = DockStyle.Right,
-            Width = 22,
-            TextAlign = ContentAlignment.MiddleCenter
-        };
+            head.Paint += (_, e) =>
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                var box = new RectangleF(head.Width - 20, (head.Height - 20) / 2f, 20, 20);
+                NavIcons.Draw(e.Graphics, drawn, box, accent, 1f);
+            };
+        }
         var titleLabel = new Label
         {
             Text = title,
@@ -815,7 +818,6 @@ public sealed partial class MainForm : Form
             TextAlign = Loc.IsEnglish ? ContentAlignment.MiddleLeft : ContentAlignment.MiddleRight
         };
         head.Controls.Add(titleLabel);
-        head.Controls.Add(glyphLabel);
 
         value.Dock = DockStyle.Fill;
         value.TextAlign = ContentAlignment.MiddleLeft;
