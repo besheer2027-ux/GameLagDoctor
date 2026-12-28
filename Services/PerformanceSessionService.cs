@@ -84,14 +84,17 @@ public sealed class PerformanceSessionService
     {
         journal.ImportLegacySnapshots();
         if (journal.IsEmpty) return 0;
-        journal.RestoreAll();
+        // A boot entry is not a session change: the processor limit he set is meant to survive a
+        // restart, so it is only undone by an explicit --restore-all or by the app's own undo.
+        journal.RestoreAllExcept(ChangeKind.BootEntry);
         return journal.Count;
     }
 
     /// <summary>Settings still in the journal, meaning they are applied or could not be put back.</summary>
     public int PendingChanges => journal.Count;
 
-    public void EnableBestPerformance() => powerPlan.EnableBestPerformance();
+    /// <summary>Switches to a high-performance plan. False when this machine has none to switch to.</summary>
+    public bool EnableBestPerformance() => powerPlan.EnableBestPerformance();
 
     /// <summary>
     /// Starts a session properly, in the only order that works: the session begins first, so the
@@ -104,8 +107,9 @@ public sealed class PerformanceSessionService
         BeginSession();
         try
         {
-            EnableBestPerformance();
-            return Apply(target, preferGpu, duration);
+            var planApplied = false;
+            try { planApplied = EnableBestPerformance(); } catch { }
+            return Apply(target, preferGpu, duration, planApplied);
         }
         finally { journal.ActiveSession = null; }
     }
@@ -126,7 +130,7 @@ public sealed class PerformanceSessionService
 
     public void RestoreCpuSchedulingNow() => powerPlan.RestoreCpuSchedulingNow();
 
-    public IReadOnlyList<OperationMessage> Apply(ProcessInfoItem target, bool preferGpu = true, TimeSpan? duration = null)
+    public IReadOnlyList<OperationMessage> Apply(ProcessInfoItem target, bool preferGpu = true, TimeSpan? duration = null, bool powerPlanApplied = false)
     {
         var messages = new List<OperationMessage>();
         SetTimer(duration);
@@ -134,11 +138,11 @@ public sealed class PerformanceSessionService
         TargetName = target.Name;
         // Everything recorded from here to the end of the apply belongs to this session.
         BeginSession();
-        try { return ApplyCore(target, preferGpu, messages); }
+        try { return ApplyCore(target, preferGpu, messages, powerPlanApplied); }
         finally { journal.ActiveSession = null; }
     }
 
-    private IReadOnlyList<OperationMessage> ApplyCore(ProcessInfoItem target, bool preferGpu, List<OperationMessage> messages)
+    private IReadOnlyList<OperationMessage> ApplyCore(ProcessInfoItem target, bool preferGpu, List<OperationMessage> messages, bool powerPlanApplied)
     {
         try
         {
@@ -154,7 +158,7 @@ public sealed class PerformanceSessionService
 
         if (preferGpu && priority.PreferHighPerformanceGpu(target.Path) is { } gpuMessage) messages.Add(gpuMessage);
 
-        try { LastMaximumPerformance = maximum.Apply(); }
+        try { LastMaximumPerformance = maximum.Apply(powerPlanApplied); }
         catch { LastMaximumPerformance = null; }
 
         return messages;

@@ -41,9 +41,13 @@ public sealed class SessionBenchmarkService
             }
 
             var stats = frames.Snapshot().Frames;
+            // The window average is every frame in the window divided by the time it took. stats.Fps
+            // is the last-second rate, and printing that as the average let one second of a minute
+            // stand in for the whole minute.
+            var average = stats.AverageFrameTimeMs > 0 ? 1000.0 / stats.AverageFrameTimeMs : 0;
             return new BenchmarkWindow(
                 stats.FrameCount,
-                stats.Fps,
+                average,
                 stats.OnePercentLowFps,
                 stats.WorstFrameTimeMs,
                 (DateTime.UtcNow - started).TotalSeconds);

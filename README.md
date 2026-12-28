@@ -59,7 +59,7 @@ GameLagDoctor is a Windows desktop utility for checking hardware and system heal
 
 `installer/GameLagDoctor.iss` builds a setup program with Inno Setup 6:
 
-- a per-user install by default, with no administrator prompt, and an optional machine-wide install;
+- a machine-wide install in Program Files by default, which needs administrator, because an executable that runs elevated does not belong in a folder the user can write to; a per-user install is available from the same dialog, and it is the option to choose only if you cannot elevate;
 - no runtime download: the payload is the self-contained build, so setup works offline on a machine with no .NET installed;
 - an uninstall that asks the app to restore everything it could have left applied, and tells you if anything could not be put back.
 
@@ -197,7 +197,7 @@ GameLagDoctor برنامج لويندوز بيساعدك تتابع استهلا
 
 ### المثبّت
 
-ملف `installer/GameLagDoctor.iss` بيبني مثبّت بـ Inno Setup 6: تثبيت للمستخدم الحالي بشكل افتراضي، واختيار تثبيت لكل الجهاز لو حبيت، ومن غير أي تنزيل لوقت التثبيت، وإلغاء التثبيت بيطلب من البرنامج يرجّع كل حاجة ممكن يكون طبقها وبيقوله لو فيه حاجة مرجعتش. البرنامج نفسه محتاج صلاحية مسؤول عشان الفحوصات وجلسة الأداء، فهيطلبها كل مرة تفتحه حتى لو التثبيت للمستخدم. البدء مع ويندوز بيتشغل من كارت الخلفية جوه البرنامج، مش من المثبّت: هو scheduled task للمستخدم بأعلى صلاحيات، وبيبدأ من غير أي طلب صلاحية.
+ملف `installer/GameLagDoctor.iss` بيبني مثبّت بـ Inno Setup 6: تثبيت لكل الجهاز في Program Files بشكل افتراضي (محتاج صلاحية مسؤول، لأن برنامج بيشتغل بصلاحيات مش مكانه فولدر انت تقدر تكتب فيه)، وتثبيت للمستخدم الحالي متاح من نفس الشاشة، ومن غير أي تنزيل لوقت التثبيت، وإلغاء التثبيت بيطلب من البرنامج يرجّع كل حاجة ممكن يكون طبقها وبيقوله لو فيه حاجة مرجعتش. البرنامج نفسه محتاج صلاحية مسؤول عشان الفحوصات وجلسة الأداء، فهيطلبها كل مرة تفتحه حتى لو التثبيت للمستخدم. البدء مع ويندوز بيتشغل من كارت الخلفية جوه البرنامج، مش من المثبّت: هو scheduled task للمستخدم بأعلى صلاحيات، وبيبدأ من غير أي طلب صلاحية.
 
 ### عايز أحدث نسخة قبل ما تنزل كإصدار؟
 

@@ -27,7 +27,9 @@ public sealed partial class MainForm : Form
     private readonly System.Windows.Forms.Timer motionTimer = new() { Interval = 16 };
     private int motionFrame;
     private readonly System.Windows.Forms.Timer uiTimer = new() { Interval = 60 };
-    private readonly System.Windows.Forms.Timer monitorTimer = new() { Interval = 33 };
+    // Ten refreshes a second: the numbers do not change faster than that, and each refresh
+    // relaid out the whole page.
+    private readonly System.Windows.Forms.Timer monitorTimer = new() { Interval = 100 };
     private float uiPhase;
     private readonly List<NavButton> navButtons = new();
     private readonly Dictionary<string, Control> pageCache = new();
@@ -77,8 +79,11 @@ public sealed partial class MainForm : Form
     public MainForm()
     {
         Text = "GameLagDoctor";
-        MinimumSize = new Size(1080, 720);
-        Size = new Size(1440, 900);
+        // Fitted to the screen it opens on: 1440x900 with a 1080x720 minimum does not fit a
+        // 1366x768 laptop, and the sidebar used to run off the bottom with no way to reach it.
+        var workArea = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1440, 900);
+        MinimumSize = new Size(Math.Min(1080, workArea.Width - 40), Math.Min(700, workArea.Height - 40));
+        Size = new Size(Math.Min(1440, workArea.Width - 40), Math.Min(900, workArea.Height - 40));
         if (AppIcon.Load() is { } appIcon) Icon = appIcon;
         StartPosition = FormStartPosition.CenterScreen;
         Font = new Font("Segoe UI", 10.5f);
@@ -98,30 +103,29 @@ public sealed partial class MainForm : Form
             RefreshLiveStats();
             try { UpdateSessionTimer(); } catch { }
             try { HandleSessionTimer(); } catch { }
-            try
+            // The restore behind this check stops processes and rewrites power settings, so it runs
+            // on a task; only the report comes back to the window.
+            if (!checkingGameExit)
             {
-                if (services.AutoApply.CheckTargetExit(out var closed, out var remaining))
+                checkingGameExit = true;
+                _ = Task.Run(() =>
                 {
-                    SetStatus(remaining > 0
-                        ? RestoreText.Remaining(remaining)
-                        : string.IsNullOrWhiteSpace(closed) ? S.GameClosedCPUPriorityAndPower : Loc.Format(S.AutoApplyRestored, closed));
-                    if (remaining > 0) AppLog.Current.Warn($"session restore left {remaining} settings that could not be put back");
-                    if (overlayOpenedForGame)
+                    try
                     {
-                        OverlayHost.Current.Hide();
-                        overlayOpenedForGame = false;
+                        if (!services.AutoApply.CheckTargetExit(out var closed, out var remaining)) return;
+                        try { BeginInvoke((Action)(() => OnGameClosed(closed, remaining))); } catch { }
                     }
-                    sessionStateRefresh?.Invoke();
-                    profileStateRefresh?.Invoke();
-                }
+                    catch { }
+                    finally { checkingGameExit = false; }
+                });
             }
-            catch { }
         };
         liveTimer.Start();
         profileTimer.Tick += (_, _) => WatchSavedGames();
         profileTimer.Start();
         uiTimer.Tick += (_, _) => TickUi();
-        uiTimer.Start();
+        // Started on hover only: sixteen invalidations a second on every nav button, on every page,
+        // was work nobody could see.
         monitorTimer.Tick += (_, _) => { try { liveMonitorRefresh?.Invoke(); } catch { } };
         motionTimer.Tick += (_, _) => AnimatePage();
         FormClosing += (_, e) =>
@@ -214,7 +218,7 @@ public sealed partial class MainForm : Form
         var side = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = SidebarColor, Padding = new Padding(20, 26, 20, 20), ColumnCount = 1, RowCount = 3 };
         side.RowStyles.Add(new RowStyle(SizeType.Absolute, 132));
         side.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        side.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
+        side.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
         side.Controls.Add(new BrandPanel { Dock = DockStyle.Fill, BackColor = SidebarColor }, 0, 0);
 
         var nav = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, BackColor = SidebarColor, Padding = new Padding(0, 20, 0, 0) };
@@ -227,8 +231,6 @@ public sealed partial class MainForm : Form
         AddNav(nav, NavGlyph.Network, S.Network, "network");
         AddNav(nav, NavGlyph.Assistant, S.AIAssistant, "ai");
         AddNav(nav, NavGlyph.Security, S.Security, "security");
-        side.Controls.Add(nav, 0, 1);
-
         var contact = new Button
         {
             Dock = DockStyle.Fill,
@@ -246,7 +248,12 @@ public sealed partial class MainForm : Form
         contact.SizeChanged += (_, _) => UiGeometry.ApplyRoundedRegion(contact, 12);
         contact.Paint += (_, e) => PaintWhatsApp(contact, e.Graphics);
         contact.Click += (_, _) => OpenWhatsAppChat();
-        side.Controls.Add(contact, 0, 2);
+        // Inside the scrolling nav, so it stays reachable on a short screen.
+        contact.Width = 232;
+        contact.Height = 52;
+        contact.Margin = new Padding(0, 10, 0, 10);
+        nav.Controls.Add(contact);
+        side.Controls.Add(nav, 0, 1);
         return side;
     }
 
@@ -270,6 +277,18 @@ public sealed partial class MainForm : Form
             TabStop = false
         };
         item.Click += (_, _) => ShowPage(page);
+        item.MouseEnter += (_, _) => uiTimer.Start();
+        item.MouseLeave += (_, _) =>
+        {
+            var settle = new System.Windows.Forms.Timer { Interval = 260 };
+            settle.Tick += (_, _) =>
+            {
+                settle.Stop();
+                settle.Dispose();
+                if (!navButtons.Any(button => button.IsHovered)) uiTimer.Stop();
+            };
+            settle.Start();
+        };
         nav.Controls.Add(item);
         navButtons.Add(item);
     }
@@ -778,6 +797,24 @@ public sealed partial class MainForm : Form
         try { System.Media.SystemSounds.Exclamation.Play(); } catch { }
     }
 
+    private bool checkingGameExit;
+
+    /// <summary>The window side of a game closing: the status line, the overlay and the pages.</summary>
+    private void OnGameClosed(string? closed, int remaining)
+    {
+        SetStatus(remaining > 0
+            ? RestoreText.Remaining(remaining)
+            : string.IsNullOrWhiteSpace(closed) ? S.GameClosedCPUPriorityAndPower : Loc.Format(S.AutoApplyRestored, closed));
+        if (remaining > 0) AppLog.Current.Warn($"session restore left {remaining} settings that could not be put back");
+        if (overlayOpenedForGame)
+        {
+            OverlayHost.Current.Hide();
+            overlayOpenedForGame = false;
+        }
+        sessionStateRefresh?.Invoke();
+        profileStateRefresh?.Invoke();
+    }
+
     /// <summary>
     /// The session clock, handled here as well as in the background watcher: a warning a few
     /// minutes before the end, and the automatic stop when the timer runs out.
@@ -793,9 +830,19 @@ public sealed partial class MainForm : Form
                 var stop = services.SessionTimer.StopAutomatically;
                 NotifySession(S.SessionEndedTitle, stop ? S.SessionEndedAutoBody : S.SessionEndedBody);
                 if (!stop) break;
-                var remaining = services.SessionTimer.Stop();
-                SetStatus(remaining == 0 ? S.PreviousPerformanceSettingsRestored : RestoreText.Remaining(remaining));
-                sessionStateRefresh?.Invoke();
+                _ = Task.Run(() =>
+                {
+                    var remaining = services.SessionTimer.Stop();
+                    try
+                    {
+                        BeginInvoke((Action)(() =>
+                        {
+                            SetStatus(remaining == 0 ? S.PreviousPerformanceSettingsRestored : RestoreText.Remaining(remaining));
+                            sessionStateRefresh?.Invoke();
+                        }));
+                    }
+                    catch { }
+                });
                 break;
         }
     }

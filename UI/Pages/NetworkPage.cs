@@ -65,11 +65,16 @@ public sealed partial class MainForm
             big.Text = "…";
             verdict.Text = S.Measuring;
             verdict.ForeColor = SecondaryText;
-            var target = services.Network.PickTarget();
-            targetLabel.Text = S.MeasuringAgainst + target;
+            targetLabel.Text = S.MeasuringAgainst;
             try
             {
-                var stats = await Task.Run(() => services.Network.Measure(30, target, snapshot => BeginInvoke(new System.Action(() => Show(snapshot))), source.Token));
+                // Picking the target spawns PowerShell; doing it here would freeze the window before
+                // the measurement even started.
+                var stats = await Task.Run(() =>
+                {
+                    var target = services.Network.PickTarget();
+                    return services.Network.Measure(30, target, snapshot => BeginInvoke(new System.Action(() => Show(snapshot))), source.Token);
+                });
                 Show(stats);
                 targetLabel.Text = Loc.Format(S.MeasuredAgainstTarget, stats.Target);
             }

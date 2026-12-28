@@ -296,9 +296,20 @@ public sealed partial class MainForm
                     : S.OverlayUnlocked;
             }
 
-            if (startWithWindowsBox is not null) startWithWindowsBox.Checked = services.Startup.IsRegistered;
+            // One cached read per refresh; the query itself is warmed off the UI thread below.
+            var registered = services.Startup.IsRegistered;
+            if (startWithWindowsBox is not null) startWithWindowsBox.Checked = registered;
             if (backgroundStateLabel is not null)
-                backgroundStateLabel.Text = services.Startup.IsRegistered ? S.BackgroundRegistered : S.BackgroundNotRegistered;
+                backgroundStateLabel.Text = registered ? S.BackgroundRegistered : S.BackgroundNotRegistered;
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    var fresh = services.Startup.RefreshNow();
+                    if (fresh != registered && !IsDisposed) BeginInvoke((Action)RefreshProfilesPage);
+                }
+                catch { }
+            });
         }
         finally { refreshingProfiles = false; }
     }

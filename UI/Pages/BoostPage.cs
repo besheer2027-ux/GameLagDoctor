@@ -71,7 +71,16 @@ public sealed partial class MainForm
         });
         coreRow.Controls.Add(coreApply);
         coreRow.Controls.Add(corePicker);
-        var stayReady = new CheckBox { Text = S.KeepEveryCoreReadyWhileI, AutoSize = true, ForeColor = MainText, Font = new Font("Segoe UI", 10.5f), Margin = new Padding(0, 8, 0, 8) };
+        var stayReady = new CheckBox
+        {
+            Text = S.KeepEveryCoreReadyWhileI,
+            AutoSize = true,
+            ForeColor = MainText,
+            Font = new Font("Segoe UI", 10.5f),
+            Margin = new Padding(0, 8, 0, 8),
+            // Driven by the journal, so a restart shows what is actually applied rather than a flag.
+            Checked = services.Journal.HasAny(GameLagDoctor.Core.Journal.ChangeKind.ProcessorSetting)
+        };
         stayReady.CheckedChanged += (_, _) =>
         {
             try
@@ -379,7 +388,7 @@ public sealed partial class MainForm
             : string.Empty;
     }
 
-    private void StartGameSession(ListView list)
+    private async void StartGameSession(ListView list)
     {
         if (list.SelectedItems.Count != 1 || list.SelectedItems[0].Tag is not ProcessInfoItem target)
         {
@@ -403,7 +412,12 @@ public sealed partial class MainForm
                 CloseProcesses(checkedEntries);
             }
 
-            var results = services.Performance.Start(target, preferGpu: true, SelectedDuration());
+            // Around twenty-five processes are launched by a session start; on the UI thread that
+            // froze the window for seconds, so it runs on a task and the window reports progress.
+            var duration = SelectedDuration();
+            if (sessionToggle is { IsDisposed: false }) sessionToggle.Enabled = false;
+            SetStatus(S.SessionStarting);
+            var results = await Task.Run(() => services.Performance.Start(target, preferGpu: true, duration));
             SetStatus(Loc.Format(S.PerformanceSessionActive, target.Name));
             sessionStateRefresh?.Invoke();
             var report = string.Join(Environment.NewLine, results.Select(message => message.Render()));
@@ -416,19 +430,24 @@ public sealed partial class MainForm
             MessageBox.Show(report, "GameLagDoctor", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception ex) { Error(ex.Message); }
+        finally { if (sessionToggle is { IsDisposed: false }) sessionToggle.Enabled = true; }
         sessionStateRefresh?.Invoke();
     }
 
-    private void StopGameSession()
+    private async void StopGameSession()
     {
         try
         {
             services.Performance.SetTimer(null);
-            var remaining = services.Performance.Restore();
+            // A restore runs powercfg, bcdedit and reg and waits on a process exit, so it goes off
+            // the UI thread as well.
+            if (sessionToggle is { IsDisposed: false }) sessionToggle.Enabled = false;
+            var remaining = await Task.Run(() => services.Performance.Restore());
             SetStatus(remaining == 0 ? S.PreviousPerformanceSettingsRestored : RestoreText.Remaining(remaining));
             if (remaining > 0) AppLog.Current.Warn($"stop session: {remaining} settings could not be put back and stay in the journal");
         }
         catch (Exception ex) { Error(ex.Message); }
+        finally { if (sessionToggle is { IsDisposed: false }) sessionToggle.Enabled = true; }
         sessionStateRefresh?.Invoke();
     }
 

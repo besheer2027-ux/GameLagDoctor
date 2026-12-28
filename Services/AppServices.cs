@@ -56,7 +56,7 @@ public sealed class AppServices
         Hardware = new HardwareInfoService(Wmi, Registry, HardwareDetails, Metrics);
         ProcessCatalog = new ProcessCatalogService();
         Diagnostics = new DiagnosticsService(Wmi, PowerShell, Processes, ProcessCatalog, Metrics);
-        PowerPlan = new PowerPlanService(Processes, Journal);
+        PowerPlan = new PowerPlanService(Processes, Registry, Journal);
         ProcessPriority = new ProcessPriorityService(Registry, Journal);
         Network = new NetworkTuningService(Registry, PowerShell, Processes, Journal);
         MaximumPerformance = new MaximumPerformanceService(Processes, Registry, Journal, PowerPlan);

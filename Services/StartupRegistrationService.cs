@@ -27,6 +27,10 @@ public sealed class StartupRegistrationService
 
     private readonly IProcessRunner processes;
     private readonly IRegistryStore registry;
+    private readonly object cacheGate = new();
+    private bool? cachedRegistered;
+    private DateTime cachedAt = DateTime.MinValue;
+    private static readonly TimeSpan CacheFor = TimeSpan.FromSeconds(30);
 
     public StartupRegistrationService(IProcessRunner processes, IRegistryStore registry)
     {
@@ -44,8 +48,31 @@ public sealed class StartupRegistrationService
         }
     }
 
-    /// <summary>True when Windows has the task. It is asked directly, not inferred from a file.</summary>
-    public bool IsRegistered => Query().ExitCode == 0;
+    /// <summary>
+    /// True when Windows has the task. The answer is cached for a short while, because asking means
+    /// starting schtasks, and a page refresh used to do that twice on the UI thread.
+    /// </summary>
+    public bool IsRegistered
+    {
+        get
+        {
+            lock (cacheGate)
+            {
+                if (cachedRegistered is bool known && DateTime.UtcNow - cachedAt < CacheFor) return known;
+            }
+            return RefreshNow();
+        }
+    }
+
+    /// <summary>Asks Windows again and updates the cache. Safe to call off the UI thread.</summary>
+    public bool RefreshNow()
+    {
+        var registered = Query().ExitCode == 0;
+        lock (cacheGate) { cachedRegistered = registered; cachedAt = DateTime.UtcNow; }
+        return registered;
+    }
+
+    private void Invalidate() { lock (cacheGate) { cachedRegistered = null; cachedAt = DateTime.MinValue; } }
 
     /// <summary>What Windows says about the task, for the card.</summary>
     public string Describe()
@@ -99,6 +126,7 @@ public sealed class StartupRegistrationService
 
         // The old Run value from 1.9.x would still raise a prompt at sign-in, so it goes with it.
         RemoveLegacyRunValue();
+        Invalidate();
         return true;
     }
 
@@ -109,7 +137,7 @@ public sealed class StartupRegistrationService
         {
             // Asked first: "no such task" is a success, and its message is localised by Windows, so
             // matching the text would fail on a non-English Windows.
-            if (!IsRegistered)
+            if (!RefreshNow())
             {
                 RemoveLegacyRunValue();
                 return true;
@@ -121,6 +149,7 @@ public sealed class StartupRegistrationService
                 return false;
             }
             RemoveLegacyRunValue();
+            Invalidate();
             return true;
         }
         catch (Exception failure)

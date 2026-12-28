@@ -99,6 +99,13 @@ public sealed class FrameCaptureService : IDisposable
     private double? cachedGpu;
     private DateTime gpuSampledAt = DateTime.MinValue;
 
+    /// <summary>
+    /// Serialises a start against the previous capture's cleanup. Without it, stopping the ETW
+    /// session (which can take four seconds) could land after the next PresentMon had already
+    /// created it, killing the capture the user had just asked for.
+    /// </summary>
+    private readonly SemaphoreSlim lifecycle = new(1, 1);
+
     public FrameCaptureService(IProcessRunner runner, SystemMetricsService metrics)
     {
         this.runner = runner;
@@ -129,6 +136,24 @@ public sealed class FrameCaptureService : IDisposable
         errorKey = null;
         errorArgs = Array.Empty<object?>();
         Stop();
+
+        // Wait for the previous cleanup to finish before creating anything new.
+        if (!lifecycle.Wait(TimeSpan.FromSeconds(8)))
+        {
+            errorKey = nameof(S.CaptureStillStopping);
+            return false;
+        }
+        try
+        {
+            return StartCore(processId, processName, out errorKey, out errorArgs);
+        }
+        finally { lifecycle.Release(); }
+    }
+
+    private bool StartCore(int? processId, string? processName, out string? errorKey, out object?[] errorArgs)
+    {
+        errorKey = null;
+        errorArgs = Array.Empty<object?>();
 
         var executable = Path.Combine(AppContext.BaseDirectory, "PresentMon.exe");
         if (!File.Exists(executable))
@@ -280,11 +305,17 @@ public sealed class FrameCaptureService : IDisposable
         {
             var stopping = new Thread(() =>
             {
-                // A new capture may have started while this thread waited; stopping the ETW
-                // session then would kill the capture the user just asked for.
-                lock (gate) { if (captureGeneration != generation) return; }
-                try { runner.Capture("logman.exe", "stop " + SessionName + " -ets", 4000); } catch { }
-                try { if (Directory.Exists(CaptureFolder)) Directory.Delete(CaptureFolder, true); } catch { }
+                // Held for the whole cleanup, so a start that follows waits for it instead of
+                // racing it: the generation check alone could not cover the four seconds logman
+                // can take.
+                if (!lifecycle.Wait(TimeSpan.FromSeconds(10))) return;
+                try
+                {
+                    lock (gate) { if (captureGeneration != generation) return; }
+                    try { runner.Capture("logman.exe", "stop " + SessionName + " -ets", 4000); } catch { }
+                    try { if (Directory.Exists(CaptureFolder)) Directory.Delete(CaptureFolder, true); } catch { }
+                }
+                finally { lifecycle.Release(); }
             }) { IsBackground = true, Name = "GameLagDoctor capture cleanup" };
             stopping.Start();
         }

@@ -10,6 +10,10 @@ public enum ChangeKind
     PowerSetting,
     BootEntry,
     RegistryValue,
+
+    /// <summary>The app's own documented switches (GameDVR, power throttling, priority separation).
+    /// A separate kind, so the network restorer cannot claim them.</summary>
+    AppRegistry,
     ServiceState,
     AdapterPower,
     QosPolicy

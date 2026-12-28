@@ -15,6 +15,9 @@ internal sealed class NavButton : Control
     public Color BaseBack = Color.FromArgb(14, 22, 38);
     public Color HoverBack = Color.FromArgb(21, 31, 49);
     public bool BarOnRight;
+
+    /// <summary>True while the pointer is over this button, so the window can animate only then.</summary>
+    public bool IsHovered => inside;
     public float Phase;
     private float hover;
     private bool inside;

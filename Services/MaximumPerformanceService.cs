@@ -1,6 +1,5 @@
 using System.Globalization;
 using Microsoft.Win32;
-using System.Text.RegularExpressions;
 using GameLagDoctor.Core.Journal;
 using GameLagDoctor.Infrastructure;
 using GameLagDoctor.Models;
@@ -27,14 +26,19 @@ public sealed class MaximumPerformanceService : IChangeRestorer
     private const string GameConfigStore = @"System\GameConfigStore";
     private const string GameDvr = @"Software\Microsoft\Windows\CurrentVersion\GameDVR";
 
-    /// <summary>Windows' own power settings: processor floor and ceiling, core parking, PCIe link power, USB suspend.</summary>
-    private static readonly (string Subgroup, string Setting, int Value)[] PowerSettings =
+    /// <summary>
+    /// Windows' own power settings: processor floor and ceiling, core parking, PCIe link power, USB
+    /// suspend. They are addressed by GUID because Windows translates the friendly names, and a
+    /// value that cannot be read is never written: an unreadable previous value means the change
+    /// could not be put back, so it is reported as skipped instead.
+    /// </summary>
+    private static readonly (string Subgroup, string Setting, string Key, int Value)[] PowerSettings =
     {
-        ("SUB_PROCESSOR", "PROCTHROTTLEMIN", 100),
-        ("SUB_PROCESSOR", "PROCTHROTTLEMAX", 100),
-        ("SUB_PROCESSOR", "CPMINCORES", 100),
-        ("SUB_PCIEXPRESS", "ASPM", 0),
-        ("SUB_USB", "USBSELECTIVESUSPEND", 0)
+        (PowerScheme.ProcessorSubgroup, PowerScheme.ThrottleMin, nameof(Core.S.MaxPerfPROCTHROTTLEMIN), 100),
+        (PowerScheme.ProcessorSubgroup, PowerScheme.ThrottleMax, nameof(Core.S.MaxPerfPROCTHROTTLEMAX), 100),
+        (PowerScheme.ProcessorSubgroup, PowerScheme.MinCores, nameof(Core.S.MaxPerfCPMINCORES), 100),
+        (PowerScheme.PcieSubgroup, PowerScheme.Aspm, nameof(Core.S.MaxPerfASPM), 0),
+        (PowerScheme.UsbSubgroup, PowerScheme.UsbSelectiveSuspend, nameof(Core.S.MaxPerfUSBSELECTIVESUSPEND), 0)
     };
 
     private readonly IProcessRunner runner;
@@ -51,43 +55,92 @@ public sealed class MaximumPerformanceService : IChangeRestorer
         journal.Register(this);
     }
 
-    public bool Handles(ChangeKind kind) => kind == ChangeKind.PowerSetting;
+    public bool Handles(ChangeKind kind) => kind is ChangeKind.PowerSetting or ChangeKind.AppRegistry;
 
     public void Restore(JournalEntry entry)
     {
-        var parts = entry.Target.Split('/');
-        if (parts.Length != 2 || string.IsNullOrWhiteSpace(entry.PreviousValue)) return;
-        Run($"/SETACVALUEINDEX SCHEME_CURRENT {parts[0]} {parts[1]} {entry.PreviousValue}");
+        switch (entry.Kind)
+        {
+            case ChangeKind.PowerSetting:
+            {
+                var parts = entry.Target.Split('/');
+                if (parts.Length != 2) throw new InvalidOperationException("the power setting in the journal has no subgroup and setting");
+                if (string.IsNullOrWhiteSpace(entry.PreviousValue))
+                    throw new InvalidOperationException("the previous value of " + entry.Target + " was never read, so it cannot be put back");
+                if (!int.TryParse(entry.PreviousValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var previous))
+                    throw new InvalidOperationException("the previous value of " + entry.Target + " is not a number");
+                PowerScheme.WriteAcValue(runner, parts[0], parts[1], previous);
+                PowerScheme.ActivateCurrent(runner);
+                break;
+            }
+            case ChangeKind.AppRegistry:
+            {
+                var (hive, path) = SplitRegistryTarget(entry.Target);
+                if (string.IsNullOrWhiteSpace(path)) throw new InvalidOperationException("the registry path in the journal is empty");
+                if (entry.Existed)
+                {
+                    if (!registry.Write(hive, path, entry.Name ?? string.Empty, entry.ValueKind, entry.PreviousValue))
+                        throw new InvalidOperationException("the previous value of " + entry.Name + " could not be written back");
+                }
+                else if (!registry.DeleteValue(hive, path, entry.Name ?? string.Empty))
+                {
+                    throw new InvalidOperationException("the value " + entry.Name + " could not be removed");
+                }
+                break;
+            }
+        }
+    }
+
+    /// <summary>The journal stores the hive with the path, so the restorer knows where to write.</summary>
+    private static (RegistryHive Hive, string Path) SplitRegistryTarget(string target)
+    {
+        var separator = target.IndexOf('\\');
+        if (separator <= 0) return (RegistryHive.LocalMachine, target);
+        var hive = target[..separator];
+        var path = target[(separator + 1)..];
+        return hive.ToLowerInvariant() switch
+        {
+            "currentuser" or "hkcu" => (RegistryHive.CurrentUser, path),
+            "localmachine" or "hklm" => (RegistryHive.LocalMachine, path),
+            "classesroot" or "hkcr" => (RegistryHive.ClassesRoot, path),
+            "users" or "hku" => (RegistryHive.Users, path),
+            "currentconfig" or "hkcc" => (RegistryHive.CurrentConfig, path),
+            _ => (RegistryHive.LocalMachine, target)
+        };
     }
 
     /// <summary>
     /// Applies the set and reports, item by item, what took effect. Nothing is claimed that was
     /// not read back afterwards.
     /// </summary>
-    public MaximumPerformanceReport Apply()
+    public MaximumPerformanceReport Apply(bool powerPlanApplied)
     {
         var applied = new List<string>();
         var skipped = new List<string>();
 
-        try { powerPlan.EnableBestPerformance(); applied.Add(nameof(Core.S.MaxPerfPowerPlan)); }
-        catch { skipped.Add(nameof(Core.S.MaxPerfPowerPlan)); }
+        // The plan is switched once, by the session that starts it; re-running it here would write
+        // the same value twice and report a change that did not happen.
+        if (powerPlanApplied) applied.Add(nameof(Core.S.MaxPerfPowerPlan));
+        else skipped.Add(nameof(Core.S.MaxPerfPowerPlan));
 
-        foreach (var (subgroup, setting, value) in PowerSettings)
+        foreach (var (subgroup, setting, key, value) in PowerSettings)
         {
-            var key = "MaxPerf" + setting;
             try
             {
-                var previous = ReadPowerValue(subgroup, setting);
+                // Never write a value that could not be read first: without the previous value the
+                // change could not be put back, so it is not made at all.
+                var previous = PowerScheme.ReadAcValue(registry, subgroup, setting);
+                if (previous is null) { skipped.Add(key); continue; }
                 journal.Record(new JournalEntry
                 {
                     Kind = ChangeKind.PowerSetting,
                     Target = subgroup + "/" + setting,
-                    Existed = previous is not null,
-                    PreviousValue = previous?.ToString(CultureInfo.InvariantCulture),
+                    Existed = true,
+                    PreviousValue = previous.Value.ToString(CultureInfo.InvariantCulture),
                     AppliedValue = value.ToString(CultureInfo.InvariantCulture)
                 });
-                Run($"/SETACVALUEINDEX SCHEME_CURRENT {subgroup} {setting} {value}");
-                if (ReadPowerValue(subgroup, setting) == value) applied.Add(key);
+                PowerScheme.WriteAcValue(runner, subgroup, setting, value);
+                if (PowerScheme.ReadAcValue(registry, subgroup, setting) == value) applied.Add(key);
                 else skipped.Add(key);
             }
             catch
@@ -95,7 +148,7 @@ public sealed class MaximumPerformanceService : IChangeRestorer
                 skipped.Add(key);
             }
         }
-        try { Run("/SETACTIVE SCHEME_CURRENT"); } catch { }
+        try { PowerScheme.ActivateCurrent(runner); } catch { }
 
         ApplyRegistry("MaxPerfPowerThrottling", RegistryHive.LocalMachine, PowerThrottling, "PowerThrottlingOff", 1, applied, skipped);
         ApplyRegistry("MaxPerfGameDvr", RegistryHive.CurrentUser, GameConfigStore, "GameDVR_Enabled", 0, applied, skipped);
@@ -112,7 +165,7 @@ public sealed class MaximumPerformanceService : IChangeRestorer
             var previous = registry.Read(hive, path, name);
             journal.Record(new JournalEntry
             {
-                Kind = ChangeKind.RegistryValue,
+                Kind = ChangeKind.AppRegistry,
                 Target = hive + @"\" + path,
                 Name = name,
                 Existed = previous.Existed,
@@ -130,26 +183,6 @@ public sealed class MaximumPerformanceService : IChangeRestorer
         }
     }
 
-    private int? ReadPowerValue(string subgroup, string setting)
-    {
-        try
-        {
-            var result = runner.Capture("powercfg.exe", $"/QUERY SCHEME_CURRENT {subgroup} {setting}", 5000);
-            var match = Regex.Match(result.Output, @"Current AC Power Setting Index:\s*0x([0-9a-fA-F]+)");
-            if (!match.Success) return null;
-            return int.TryParse(match.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var value) ? value : null;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private void Run(string arguments)
-    {
-        var result = runner.Capture("powercfg.exe", arguments, 8000);
-        if (result.ExitCode != 0) throw new InvalidOperationException(result.Output.Trim());
-    }
 }
 
 /// <summary>Which of the maximum-performance items took effect, by string key so it follows the UI language.</summary>

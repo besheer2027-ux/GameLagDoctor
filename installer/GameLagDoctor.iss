@@ -37,8 +37,10 @@ WizardStyle=modern
 ; The release script builds both payloads, so neither is refused here.
 ArchitecturesAllowed=x86compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-; Per-user by default; the user can choose a machine-wide install.
-PrivilegesRequired=lowest
+; Machine-wide by default, in Program Files, because a per-user install would put an executable
+; that runs elevated inside a folder the user can write to. A per-user install is still available
+; from the privilege dialog, and setup shows where it will install.
+PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=dialog commandline
 MinVersion=10.0
 UninstallDisplayIcon={app}\GameLagDoctor.exe

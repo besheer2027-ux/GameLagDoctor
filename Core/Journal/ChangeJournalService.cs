@@ -23,6 +23,7 @@ public sealed class ChangeJournalService
         ChangeKind.PowerSetting,
         ChangeKind.BootEntry,
         ChangeKind.RegistryValue,
+        ChangeKind.AppRegistry,
         ChangeKind.ServiceState,
         ChangeKind.AdapterPower,
         ChangeKind.QosPolicy
@@ -104,6 +105,12 @@ public sealed class ChangeJournalService
     /// <summary>Undoes everything recorded, in the restore order.</summary>
     public int RestoreAll() => RestoreMatching(_ => true);
 
+    /// <summary>
+    /// Undoes everything except the given kinds. A boot entry is the one thing that must survive a
+    /// restart: deleting it at startup would silently undo a processor limit he set on purpose.
+    /// </summary>
+    public int RestoreAllExcept(params ChangeKind[] kinds) => RestoreMatching(entry => !kinds.Contains(entry.Kind));
+
     /// <summary>Undoes only the entries one session created, and leaves his own changes alone.</summary>
     public int RestoreSession(string session) => RestoreMatching(entry => string.Equals(entry.Session, session, StringComparison.Ordinal));
 
@@ -118,11 +125,18 @@ public sealed class ChangeJournalService
         {
             foreach (var entry in Snapshot(kind).Where(matches))
             {
-                var restorer = Restorers().FirstOrDefault(candidate => candidate.Handles(kind));
-                if (restorer is null) { failed++; continue; }
+                // Exactly one restorer may claim a kind. Two claiming it would mean one of them
+                // silently did nothing while the entry was deleted as if it had been restored.
+                var claimants = Restorers().Where(candidate => candidate.Handles(kind)).ToArray();
+                if (claimants.Length != 1)
+                {
+                    Core.AppLog.Current.Error($"restore: {claimants.Length} restorers claim {kind}, so {entry.Target} was left in the journal");
+                    failed++;
+                    continue;
+                }
                 try
                 {
-                    restorer.Restore(entry);
+                    claimants[0].Restore(entry);
                     Complete(entry);
                 }
                 catch

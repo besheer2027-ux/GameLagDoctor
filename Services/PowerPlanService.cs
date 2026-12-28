@@ -15,14 +15,17 @@ public sealed class PowerPlanService : IChangeRestorer
     private const string ProcessorTarget = "SCHEME_CURRENT";
     private const string BootTarget = "current";
 
-    private static readonly string[] ProcessorSettings = { "CPMINCORES", "PERFBOOSTMODE" };
+    /// <summary>The processor settings this app touches, by GUID, so no localised name is involved.</summary>
+    private static readonly string[] ProcessorSettings = { PowerScheme.MinCores, PowerScheme.PerfBoostMode };
 
     private readonly IProcessRunner runner;
+    private readonly IRegistryStore registry;
     private readonly ChangeJournalService journal;
 
-    public PowerPlanService(IProcessRunner runner, ChangeJournalService journal)
+    public PowerPlanService(IProcessRunner runner, IRegistryStore registry, ChangeJournalService journal)
     {
         this.runner = runner;
+        this.registry = registry;
         this.journal = journal;
         journal.Register(this);
     }
@@ -51,11 +54,38 @@ public sealed class PowerPlanService : IChangeRestorer
         }
     }
 
-    public void EnableBestPerformance()
+    /// <summary>
+    /// Switches to a high-performance plan and returns false when this machine has none. Windows 11
+    /// hides the high-performance plan on most machines, and reporting the current plan as applied
+    /// was a claim the app had not earned.
+    /// </summary>
+    public bool EnableBestPerformance()
     {
+        var scheme = BestPerformanceScheme();
+        if (scheme is null) return false;
         if (!journal.Contains(ChangeKind.PowerPlan, ActiveSchemeTarget, null))
             journal.Record(new JournalEntry { Kind = ChangeKind.PowerPlan, Target = ActiveSchemeTarget, PreviousValue = CurrentScheme(), Existed = true });
-        Activate(BestPerformanceScheme());
+        Activate(scheme);
+        return true;
+    }
+
+    /// <summary>Creates and switches to a high-performance plan when Windows does not offer one.</summary>
+    public bool CreateHighPerformancePlan()
+    {
+        try
+        {
+            var previous = CurrentScheme();
+            if (!journal.Contains(ChangeKind.PowerPlan, ActiveSchemeTarget, null))
+                journal.Record(new JournalEntry { Kind = ChangeKind.PowerPlan, Target = ActiveSchemeTarget, PreviousValue = previous, Existed = true });
+            // Windows' own high-performance template.
+            var result = runner.Capture("powercfg.exe", "/DUPLICATESCHEME 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c", 8000);
+            if (result.ExitCode != 0) return false;
+            var match = Regex.Match(result.Output, @"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}");
+            if (!match.Success) return false;
+            Activate(match.Value);
+            return true;
+        }
+        catch { return false; }
     }
 
     public void RestorePowerPlan() => journal.Restore(ChangeKind.PowerPlan);
@@ -73,9 +103,13 @@ public sealed class PowerPlanService : IChangeRestorer
                 PreviousValue = string.Join(";", ProcessorSettings.Select(setting => setting + "=" + (ReadPowerValue(setting) ?? string.Empty)))
             });
 
-        RunPower("/SETACVALUEINDEX SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 100");
-        RunPower("/SETACVALUEINDEX SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE 2");
-        RunPower("/SETACTIVE SCHEME_CURRENT");
+        // Only the settings whose previous value could be read are touched: a value that cannot be
+        // put back must not be changed in the first place.
+        if (ReadPowerValue(PowerScheme.MinCores) is not null)
+            PowerScheme.WriteAcValue(runner, PowerScheme.ProcessorSubgroup, PowerScheme.MinCores, 100);
+        if (ReadPowerValue(PowerScheme.PerfBoostMode) is not null)
+            PowerScheme.WriteAcValue(runner, PowerScheme.ProcessorSubgroup, PowerScheme.PerfBoostMode, 2);
+        PowerScheme.ActivateCurrent(runner);
     }
 
     public void RestoreCpuSchedulingNow() => journal.Restore(ChangeKind.ProcessorSetting);
@@ -86,9 +120,10 @@ public sealed class PowerPlanService : IChangeRestorer
         {
             var parts = pair.Split('=', 2);
             if (parts.Length != 2 || string.IsNullOrWhiteSpace(parts[1])) continue;
-            RunPower($"/SETACVALUEINDEX SCHEME_CURRENT SUB_PROCESSOR {parts[0]} {ToIndex(parts[1])}");
+            if (int.TryParse(parts[1], out var value))
+                PowerScheme.WriteAcValue(runner, PowerScheme.ProcessorSubgroup, parts[0], value);
         }
-        RunPower("/SETACTIVE SCHEME_CURRENT");
+        PowerScheme.ActivateCurrent(runner);
     }
 
     /// <summary>The number of processors Windows is allowed to start, as set in the boot entry.</summary>
@@ -143,18 +178,20 @@ public sealed class PowerPlanService : IChangeRestorer
         return match.Value;
     }
 
-    private string BestPerformanceScheme()
+    /// <summary>The high-performance plan's GUID, or null when this machine has neither one.</summary>
+    private string? BestPerformanceScheme()
     {
-        var result = runner.Capture("powercfg.exe", "/LIST", 5000);
-        if (result.ExitCode != 0) throw new InvalidOperationException(S.ErrorListPowerPlans);
-        var preferred = result.Output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-            .Where(line => line.Contains("Ultimate Performance", StringComparison.OrdinalIgnoreCase)
-                || line.Contains("High performance", StringComparison.OrdinalIgnoreCase)
-                || line.Contains("أداء فائق", StringComparison.OrdinalIgnoreCase)
-                || line.Contains("أداء عالي", StringComparison.OrdinalIgnoreCase))
-            .Select(line => Regex.Match(line, @"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}").Value)
-            .FirstOrDefault(guid => !string.IsNullOrWhiteSpace(guid));
-        return string.IsNullOrWhiteSpace(preferred) ? CurrentScheme() : preferred;
+        // The two plans Windows ships are fixed GUIDs, so they are found by id, not by their
+        // translated names: High performance, then Ultimate Performance.
+        foreach (var known in new[] { "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c", "e9a42b02-d5df-448d-aa00-03f14749eb61" })
+        {
+            var result = runner.Capture("powercfg.exe", "/LIST", 5000);
+            if (result.ExitCode != 0) throw new InvalidOperationException(S.ErrorListPowerPlans);
+            var present = result.Output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                .Any(line => line.Contains(known, StringComparison.OrdinalIgnoreCase));
+            if (present) return known;
+        }
+        return null;
     }
 
     private void Activate(string scheme)
@@ -169,29 +206,19 @@ public sealed class PowerPlanService : IChangeRestorer
         if (result.ExitCode != 0) throw new InvalidOperationException(result.Output.Trim());
     }
 
-    private string? ReadPowerValue(string setting)
+    /// <summary>
+    /// The current AC value of one processor setting, read from the active plan's registry values.
+    /// powercfg prints its labels in the system language, so parsing that text returned null on a
+    /// non-English Windows and the change was applied without a value to put back.
+    /// </summary>
+    private string? ReadPowerValue(string settingGuid)
     {
         try
         {
-            var result = runner.Capture("powercfg.exe", $"/query SCHEME_CURRENT SUB_PROCESSOR {setting}", 8000);
-            foreach (var line in result.Output.Split('\n'))
-            {
-                var trimmed = line.Trim();
-                if (!trimmed.StartsWith("Current AC Power Setting Index", StringComparison.OrdinalIgnoreCase)) continue;
-                var colon = trimmed.IndexOf(':');
-                return colon >= 0 ? trimmed[(colon + 1)..].Trim() : null;
-            }
+            var value = PowerScheme.ReadAcValue(registry, PowerScheme.ProcessorSubgroup, settingGuid);
+            return value?.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
-        catch { }
-        return null;
-    }
-
-    private static string ToIndex(string raw)
-    {
-        var value = raw.Trim();
-        if (value.StartsWith("0x", StringComparison.OrdinalIgnoreCase) && int.TryParse(value[2..], System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var hex))
-            return hex.ToString();
-        return int.TryParse(value, out var plain) ? plain.ToString() : "0";
+        catch { return null; }
     }
 
     private static bool IsMissingEntry(string output) =>

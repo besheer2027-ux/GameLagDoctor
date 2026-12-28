@@ -629,4 +629,6 @@ public static class S
     public static string ProfileSessionSaved => Loc.T("ProfileSessionSaved");
     public static string ProfileSessionNone => Loc.T("ProfileSessionNone");
     public static string RestoreIncompleteOne => Loc.T("RestoreIncompleteOne");
+    public static string CaptureStillStopping => Loc.T("CaptureStillStopping");
+    public static string SessionStarting => Loc.T("SessionStarting");
 }

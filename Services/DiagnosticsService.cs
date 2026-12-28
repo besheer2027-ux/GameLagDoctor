@@ -245,6 +245,14 @@ public sealed class DiagnosticsService
             var count = 0;
             var index = 0;
             while ((index = result.Output.IndexOf("Event[", index, StringComparison.Ordinal)) >= 0) { count++; index += 6; }
+            // "Event[" is printed in the system language, so a count of zero with output present
+            // means the log was not understood, not that the machine is clean.
+            if (count == 0 && !string.IsNullOrWhiteSpace(result.Output) && result.ExitCode == 0)
+            {
+                events.Lines.Add(ReportLine.Bullet(nameof(Core.S.CouldNotReadTheSystemLog)));
+                report.Warnings.Add(new Finding(nameof(Core.S.CouldNotReadTheSystemLog)));
+                throw new InvalidOperationException("the event log output could not be counted");
+            }
             // wevtutil is asked for at most 12 events, so 12 means "at least 12", not "12".
             var capped = count >= 12;
             events.Lines.Add(ReportLine.Bullet(nameof(Core.S.EventS), capped ? count + "+" : count.ToString()));
