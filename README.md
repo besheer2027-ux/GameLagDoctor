@@ -65,7 +65,13 @@ GameLagDoctor is a Windows desktop utility for checking hardware and system heal
 
 The app itself requires administrator, because the diagnostics and the performance session need it, so it asks for elevation every time it starts even in a per-user install. Start with Windows is switched on in the app's Background card, not in setup: it is a per-user scheduled task with highest privileges, which needs the elevation only the app has, and it starts silently at sign-in rather than raising a permission prompt.
 
-Build the payload first with `./build-release.ps1`, then compile the script with Inno Setup, pointing it at the published folder.
+The setup program is built on your own machine:
+
+1. Install [Inno Setup 6](https://jrsoftware.org/isdl.php); it is free.
+2. Extract the self-contained build so the folder `app-self-contained-win-x64` sits next to `installer`.
+3. Double-click `installer\Build-Installer.cmd`.
+
+It stops and says what is missing rather than producing a broken setup, and the finished file lands in `installer\Output`. `./build-release.ps1` produces the same payload from source, together with the x86 bundle.
 
 ### Want the newest build before it becomes a release?
 
@@ -153,6 +159,14 @@ Issues and pull requests are welcome. Please include Windows version, app versio
 ## License
 
 MIT. See [LICENSE](LICENSE). Third-party components and their licences, including PresentMon and the .NET runtime, are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+## What is not done yet
+
+- **Code signing.** Neither the app nor the setup program is signed, so SmartScreen warns the first time each one runs. A certificate costs money: an OV certificate is the cheaper option and still builds reputation slowly, an EV certificate costs more and clears SmartScreen straight away. No code change removes that warning.
+- **The installer has not been compiled or run.** The Inno Setup script and `Build-Installer.cmd` have been checked by reading them, not by building them: there was no Windows machine with Inno Setup to compile on. The first compile happens on yours; if it reports anything, send it and it gets fixed.
+- **Unverified without Windows.** The overlay over a real game, the two hotkeys, the start-with-Windows task after a sign-out, the frame rate against a known cap, and the before/after measurement. The headless self-test covers what can run without a desktop; these need one, and a game.
+- **Exclusive fullscreen.** The overlay is an always-on-top layered window. It appears over windowed and borderless games. A game in exclusive fullscreen owns the display, and the overlay will not show over it. Covering that case needs a graphics-layer overlay, which means hooking or injecting into the game, and this app does neither.
+- **The self-test does not run in CI yet.** The token that pushes the branch is not allowed to change workflow files, so the job is written but not enabled. `GameLagDoctor.exe --selftest` runs it by hand until then.
 
 ---
 

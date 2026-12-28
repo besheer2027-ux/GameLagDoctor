@@ -22,6 +22,24 @@ foreach ($rid in @('win-x64', 'win-x86')) {
 
     $architectureFolder = Join-Path $bundle "release\$rid"
     New-Item -ItemType Directory -Force -Path $architectureFolder | Out-Null
+
+    # A single-file publish leaves these behind in the publish folder, and the app then reports
+    # the capture tool as missing on a machine that has it. They are copied in explicitly, into
+    # the publish folder and the release folder, so both the installer payload and the bundle
+    # carry them.
+    $sideFiles = @(
+        @{ From = 'tools\presentmon\PresentMon.exe'; To = 'PresentMon.exe' },
+        @{ From = 'tools\presentmon\LICENSE-PresentMon.txt'; To = 'LICENSE-PresentMon.txt' },
+        @{ From = 'LICENSE'; To = 'LICENSE' },
+        @{ From = 'THIRD-PARTY-NOTICES.md'; To = 'THIRD-PARTY-NOTICES.md' },
+        @{ From = 'README.md'; To = 'README.md' }
+    )
+    foreach ($file in $sideFiles) {
+        $from = Join-Path $root $file.From
+        if (-not (Test-Path $from)) { throw "Missing file for the release bundle: $from" }
+        Copy-Item -LiteralPath $from -Destination (Join-Path $publish $file.To) -Force
+    }
+
     Copy-Item -Path (Join-Path $publish '*') -Destination $architectureFolder -Recurse -Force
 }
 

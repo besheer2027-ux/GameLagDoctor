@@ -29,10 +29,13 @@
   <ItemGroup>
     <!-- PresentMon is Intel's console capture tool (MIT). It ships beside the app, is never linked,
          and its Authenticode signature is checked before it is started. -->
-    <None Include="LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="README.md" Link="README.md" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="tools\presentmon\PresentMon.exe" Link="PresentMon.exe" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="tools\presentmon\LICENSE-PresentMon.txt" Link="LICENSE-PresentMon.txt" CopyToOutputDirectory="PreserveNewest" />
+    <!-- CopyToPublishDirectory as well: a single-file self-contained publish otherwise leaves
+         PresentMon.exe behind, and the app then reports the capture tool as missing on a machine
+         that has it. The self-contained build is the one that goes to a machine with no .NET. -->
+    <None Include="LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="README.md" Link="README.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="tools\presentmon\PresentMon.exe" Link="PresentMon.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="tools\presentmon\LICENSE-PresentMon.txt" Link="LICENSE-PresentMon.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
