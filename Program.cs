@@ -142,7 +142,10 @@ internal static class Program
         try
         {
             // A window-less build has no console of its own; borrow the parent's when there is one.
-            AttachConsole(-1);
+            // Never when the output is already redirected: that pipe or file is the caller's, and
+            // attaching a console must not take its place.
+            if (!Console.IsOutputRedirected)
+                AttachConsole(-1);
             var output = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
             Console.SetOut(output);
         }
