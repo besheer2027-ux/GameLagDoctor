@@ -139,7 +139,8 @@ internal static class Program
                 }
             }
 
-            var remaining = services.Performance.RestorePending();
+            // Everything, boot entry included: the app is being removed, so nothing may remain applied.
+            var remaining = services.Performance.RestoreEverything();
             if (remaining == 0)
             {
                 AppLog.Current.Info("restore-all: everything in the journal was put back");

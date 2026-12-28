@@ -20,6 +20,7 @@ public static class PowerScheme
     public const string UsbSelectiveSuspend = "48e6b7a6-50f5-4782-a5d4-53bb8f07e226";
 
     private const string Root = @"SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes";
+    private const string DefaultsRoot = @"SYSTEM\CurrentControlSet\Control\Power\PowerSettings";
     private const string ActiveValue = "ActivePowerScheme";
 
     /// <summary>The plan Windows is using, as a GUID, or null when it cannot be read.</summary>
@@ -31,7 +32,14 @@ public static class PowerScheme
     {
         var scheme = ActiveScheme(registry);
         if (string.IsNullOrWhiteSpace(scheme)) return null;
-        return registry.ReadDword(RegistryHive.LocalMachine, Root + "\\" + scheme + "\\" + subgroup + "\\" + setting, "ACSettingIndex");
+        // The per-plan override exists only once something has changed the setting. On a plan that
+        // was never touched the value lives in the setting's own default table, so reading only the
+        // override would report every power setting as unreadable on a healthy machine.
+        var overridden = registry.ReadDword(RegistryHive.LocalMachine, Root + "\\" + scheme + "\\" + subgroup + "\\" + setting, "ACSettingIndex");
+        if (overridden is not null) return overridden;
+        return registry.ReadDword(RegistryHive.LocalMachine,
+            DefaultsRoot + "\\" + subgroup + "\\" + setting + "\\DefaultPowerSchemeValues\\" + scheme,
+            "ACSettingIndex");
     }
 
     /// <summary>Writes one AC value on the active plan, by GUID, so no localised name is involved.</summary>

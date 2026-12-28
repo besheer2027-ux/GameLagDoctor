@@ -66,6 +66,8 @@ public sealed class BackgroundContext : ApplicationContext
                     overlayOpenedForGame = true;
                 }
             }
+            if (services.Frames.TakeFallbackRequest())
+                _ = Task.Run(() => services.Frames.StartFollowingEverything(out _, out _));
             switch (services.SessionTimer.Tick())
             {
                 case SessionTimerEvent.Warning:

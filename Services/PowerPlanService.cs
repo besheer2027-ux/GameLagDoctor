@@ -183,13 +183,12 @@ public sealed class PowerPlanService : IChangeRestorer
     {
         // The two plans Windows ships are fixed GUIDs, so they are found by id, not by their
         // translated names: High performance, then Ultimate Performance.
+        var result = runner.Capture("powercfg.exe", "/LIST", 5000);
+        if (result.ExitCode != 0) throw new InvalidOperationException(S.ErrorListPowerPlans);
+        var lines = result.Output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
         foreach (var known in new[] { "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c", "e9a42b02-d5df-448d-aa00-03f14749eb61" })
         {
-            var result = runner.Capture("powercfg.exe", "/LIST", 5000);
-            if (result.ExitCode != 0) throw new InvalidOperationException(S.ErrorListPowerPlans);
-            var present = result.Output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-                .Any(line => line.Contains(known, StringComparison.OrdinalIgnoreCase));
-            if (present) return known;
+            if (lines.Any(line => line.Contains(known, StringComparison.OrdinalIgnoreCase))) return known;
         }
         return null;
     }

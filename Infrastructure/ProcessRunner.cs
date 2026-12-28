@@ -63,21 +63,29 @@ public sealed class ProcessRunner : IProcessRunner
         var errTask = process.StandardError.BaseStream.CopyToAsync(stderr);
 
         var deadline = Environment.TickCount64 + timeoutMs;
-        while (!process.WaitForExit(200))
+        try
         {
-            if (token.IsCancellationRequested)
+            while (!process.WaitForExit(200))
             {
-                try { process.Kill(true); } catch { }
-                try { process.WaitForExit(2000); } catch { }
-                throw new OperationCanceledException(token);
-            }
-            if (Environment.TickCount64 > deadline)
-            {
-                try { process.Kill(true); } catch { }
-                throw new TimeoutException(Core.Loc.Format("ProcessTimedOut", file));
+                if (token.IsCancellationRequested)
+                {
+                    try { process.Kill(true); } catch { }
+                    try { process.WaitForExit(2000); } catch { }
+                    throw new OperationCanceledException(token);
+                }
+                if (Environment.TickCount64 > deadline)
+                {
+                    try { process.Kill(true); } catch { }
+                    throw new TimeoutException(Core.Loc.Format("ProcessTimedOut", file));
+                }
             }
         }
-        Task.WaitAll(new Task[] { outTask, errTask }, TimeSpan.FromSeconds(5));
+        finally
+        {
+            // The copy tasks must finish before the streams are disposed, or one of them faults on
+            // a disposed stream after the kill and surfaces as an unhandled failure.
+            try { Task.WaitAll(new Task[] { outTask, errTask }, TimeSpan.FromSeconds(5)); } catch { }
+        }
         return new ProcessResult(process.ExitCode, Decode(stdout.ToArray()) + Environment.NewLine + Decode(stderr.ToArray()));
     }
 

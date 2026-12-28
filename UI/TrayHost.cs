@@ -17,7 +17,11 @@ public static class TrayHost
             icon = new NotifyIcon { Icon = AppIcon.Load(), Visible = true, Text = "GameLagDoctor" };
         }
         if (menu is not null && !ReferenceEquals(icon.ContextMenuStrip, menu))
+        {
+            var replaced = icon.ContextMenuStrip;
             icon.ContextMenuStrip = menu;
+            replaced?.Dispose();
+        }
         return icon;
     }
 

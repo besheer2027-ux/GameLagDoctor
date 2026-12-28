@@ -90,12 +90,12 @@ public sealed partial class MainForm : Form
         DoubleBuffered = true;
         AutoScaleMode = AutoScaleMode.Dpi;
 
-        // A tray icon in windowed mode carries a menu: one without a menu is a dead icon.
-        TrayHost.Ensure(BuildTrayMenu());
-
         RenderShell();
         Shown += (_, _) =>
         {
+            // A tray icon in windowed mode carries a menu: one without a menu is a dead icon. In
+            // background mode the watcher owns that icon and its menu, so the window leaves it be.
+            if (!HideOnClose) TrayHost.Ensure(BuildTrayMenu());
             ResizeCurrentPage();
             var warm = new System.Windows.Forms.Timer { Interval = 900 };
             warm.Tick += (_, _) => { warm.Stop(); warm.Dispose(); PrebuildPages(); };
@@ -105,6 +105,12 @@ public sealed partial class MainForm : Form
         {
             RefreshLiveStats();
             try { UpdateSessionTimer(); } catch { }
+            try
+            {
+                if (services.Frames.TakeFallbackRequest())
+                    _ = Task.Run(() => services.Frames.StartFollowingEverything(out _, out _));
+            }
+            catch { }
             try { HandleSessionTimer(); } catch { }
             // The restore behind this check stops processes and rewrites power settings, so it runs
             // on a task; only the report comes back to the window.
@@ -164,15 +170,8 @@ public sealed partial class MainForm : Form
             try { services.Frames.Stop(); } catch { }
             try { services.Machine.Stop(); } catch { }
             try { latencyTimer.Stop(); services.Latency.Stop(); } catch { }
-            if (SkipRestoreOnClose)
-            {
-                AppLog.Current.Info("closed without restoring: another copy is putting the machine back");
-            }
-            else
-            {
-                var remaining = services.Performance.Restore();
-                if (remaining > 0) AppLog.Current.Warn($"on exit, {remaining} settings could not be put back and stay in the journal");
-            }
+            var remaining = services.Performance.Restore();
+            if (remaining > 0) AppLog.Current.Warn($"on exit, {remaining} settings could not be put back and stay in the journal");
         };
     }
 

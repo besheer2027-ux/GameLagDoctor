@@ -255,8 +255,7 @@ public sealed class DiagnosticsService
             // means the log was not understood, not that the machine is clean.
             if (count == 0 && !string.IsNullOrWhiteSpace(result.Output) && result.ExitCode == 0)
             {
-                events.Lines.Add(ReportLine.Bullet(nameof(Core.S.CouldNotReadTheSystemLog)));
-                report.Warnings.Add(new Finding(nameof(Core.S.CouldNotReadTheSystemLog)));
+                // The catch below adds the bullet and the finding; this only leaves the count path.
                 throw new InvalidOperationException("the event log output could not be counted");
             }
             // wevtutil is asked for at most 12 events, so 12 means "at least 12", not "12".

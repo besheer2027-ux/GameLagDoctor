@@ -106,6 +106,10 @@ public sealed class FrameCaptureService : IDisposable
     /// </summary>
     private readonly SemaphoreSlim lifecycle = new(1, 1);
 
+    /// <summary>Set when a targeted capture produced no frames and the host should follow every presenter.</summary>
+    private bool fallbackRequested;
+    private bool followingEverything;
+
     public FrameCaptureService(IProcessRunner runner, SystemMetricsService metrics)
     {
         this.runner = runner;
@@ -130,8 +134,34 @@ public sealed class FrameCaptureService : IDisposable
         }
     }
 
+    /// <summary>
+    /// True once when a capture aimed at one process has produced nothing for the warning period.
+    /// The host reads this and restarts the capture without a process filter: some games present
+    /// their frames from a second process, and following only the first one shows no frames forever.
+    /// </summary>
+    public bool TakeFallbackRequest()
+    {
+        lock (gate)
+        {
+            if (!fallbackRequested) return false;
+            fallbackRequested = false;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Restarts the capture with no process filter, for a game that presents from another process.
+    /// It goes through the same stop-and-wait path as any other start, so the old capture is gone
+    /// before the new one is created.
+    /// </summary>
+    public bool StartFollowingEverything(out string? errorKey, out object?[] errorArgs) =>
+        StartWith(null, null, followEverything: true, out errorKey, out errorArgs);
+
     /// <summary>Starts PresentMon. Returns false with a message key when it could not start.</summary>
-    public bool Start(int? processId, string? processName, out string? errorKey, out object?[] errorArgs)
+    public bool Start(int? processId, string? processName, out string? errorKey, out object?[] errorArgs) =>
+        StartWith(processId, processName, followEverything: false, out errorKey, out errorArgs);
+
+    private bool StartWith(int? processId, string? processName, bool followEverything, out string? errorKey, out object?[] errorArgs)
     {
         errorKey = null;
         errorArgs = Array.Empty<object?>();
@@ -145,12 +175,12 @@ public sealed class FrameCaptureService : IDisposable
         }
         try
         {
-            return StartCore(processId, processName, out errorKey, out errorArgs);
+            return StartCore(processId, processName, followEverything, out errorKey, out errorArgs);
         }
         finally { lifecycle.Release(); }
     }
 
-    private bool StartCore(int? processId, string? processName, out string? errorKey, out object?[] errorArgs)
+    private bool StartCore(int? processId, string? processName, bool followEverything, out string? errorKey, out object?[] errorArgs)
     {
         errorKey = null;
         errorArgs = Array.Empty<object?>();
@@ -168,9 +198,10 @@ public sealed class FrameCaptureService : IDisposable
             return false;
         }
 
+        followingEverything = followEverything;
         // With no session running there is no target, so follow whatever the user has in front
         // of him rather than every presenter on the machine (which includes the desktop itself).
-        if (!processId.HasValue)
+        if (!processId.HasValue && !followEverything)
         {
             var foreground = ResolveForegroundTarget();
             processId = foreground.ProcessId;
@@ -355,6 +386,13 @@ public sealed class FrameCaptureService : IDisposable
             {
                 statusKey = nameof(S.NoFramesFromTarget);
                 statusArgs = new object?[] { application ?? string.Empty };
+                // The game may present from another process: ask the host to follow every presenter.
+                if (!followingEverything) fallbackRequested = true;
+            }
+            else if (followingEverything && state is CaptureState.Capturing or CaptureState.WaitingForFrames)
+            {
+                statusKey = nameof(S.CaptureFellBackToEvery);
+                statusArgs = Array.Empty<object?>();
             }
 
             // PresentMon running but not writing anything is a fact about the capture, and it is

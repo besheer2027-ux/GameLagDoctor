@@ -66,7 +66,13 @@ public sealed class MaximumPerformanceService : IChangeRestorer
                 var parts = entry.Target.Split('/');
                 if (parts.Length != 2) throw new InvalidOperationException("the power setting in the journal has no subgroup and setting");
                 if (string.IsNullOrWhiteSpace(entry.PreviousValue))
-                    throw new InvalidOperationException("the previous value of " + entry.Target + " was never read, so it cannot be put back");
+                {
+                    // Written by an older build that could not read the value first. There is
+                    // nothing to put back, so it is reported and cleared instead of failing on every
+                    // launch and making every --restore-all exit non-zero.
+                    Core.AppLog.Current.Warn("power setting " + entry.Target + " has no previous value in the journal and was left as it is");
+                    return;
+                }
                 if (!int.TryParse(entry.PreviousValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var previous))
                     throw new InvalidOperationException("the previous value of " + entry.Target + " is not a number");
                 PowerScheme.WriteAcValue(runner, parts[0], parts[1], previous);

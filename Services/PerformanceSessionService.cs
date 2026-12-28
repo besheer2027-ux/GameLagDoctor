@@ -22,6 +22,12 @@ public sealed class PerformanceSessionService
     private long? targetStartedTicks;
     private string? activeSession;
 
+    /// <summary>
+    /// One session change at a time. A Stop pressed while a Start was still applying restored half
+    /// a session and left the rest of it tagged with no session, so a later restore never matched it.
+    /// </summary>
+    private readonly SemaphoreSlim sessionGate = new(1, 1);
+
     /// <summary>True while a session this app started is still running, so the UI can show its state.</summary>
     public bool IsActive => targetProcessId.HasValue;
 
@@ -93,6 +99,23 @@ public sealed class PerformanceSessionService
     /// <summary>Settings still in the journal, meaning they are applied or could not be put back.</summary>
     public int PendingChanges => journal.Count;
 
+    /// <summary>
+    /// Puts back everything the journal holds, boot entry included. This is what the uninstaller
+    /// runs: the app is about to disappear, so nothing may be left applied.
+    /// </summary>
+    public int RestoreEverything()
+    {
+        sessionGate.Wait();
+        try
+        {
+            journal.ImportLegacySnapshots();
+            journal.RestoreAll();
+            LastRestoreRemaining = journal.Count;
+            return LastRestoreRemaining;
+        }
+        finally { sessionGate.Release(); }
+    }
+
     /// <summary>Switches to a high-performance plan. False when this machine has none to switch to.</summary>
     public bool EnableBestPerformance() => powerPlan.EnableBestPerformance();
 
@@ -104,14 +127,19 @@ public sealed class PerformanceSessionService
     /// </summary>
     public IReadOnlyList<OperationMessage> Start(ProcessInfoItem target, bool preferGpu = true, TimeSpan? duration = null)
     {
-        BeginSession();
+        sessionGate.Wait();
         try
         {
-            var planApplied = false;
-            try { planApplied = EnableBestPerformance(); } catch { }
-            return Apply(target, preferGpu, duration, planApplied);
+            BeginSession();
+            try
+            {
+                var planApplied = false;
+                try { planApplied = EnableBestPerformance(); } catch { }
+                return Apply(target, preferGpu, duration, planApplied);
+            }
+            finally { journal.ActiveSession = null; }
         }
-        finally { journal.ActiveSession = null; }
+        finally { sessionGate.Release(); }
     }
 
     /// <summary>Opens a session id and stamps every entry recorded from now on with it.</summary>
@@ -170,6 +198,14 @@ public sealed class PerformanceSessionService
     /// put back.
     /// </summary>
     public int Restore()
+    {
+        // Waits for an in-flight start to finish, so a restore never runs through the middle of one.
+        sessionGate.Wait();
+        try { return RestoreCore(); }
+        finally { sessionGate.Release(); }
+    }
+
+    private int RestoreCore()
     {
         var failed = activeSession is not null ? journal.RestoreSession(activeSession) : journal.RestoreAll();
         activeSession = null;

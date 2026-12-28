@@ -627,5 +627,6 @@
   "DeepCheckCancelled": "The check was stopped. Nothing was changed on the machine.",
   "DeepCheckDism": "Also scan the Windows image with DISM (slow)",
   "Architecture64": "64-bit",
-  "Architecture32": "32-bit"
+  "Architecture32": "32-bit",
+  "CaptureFellBackToEvery": "No frames came from that process, so this capture now follows every application. Choose the game again to follow only it."
 }
