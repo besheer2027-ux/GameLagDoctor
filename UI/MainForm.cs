@@ -21,7 +21,7 @@ public sealed partial class MainForm : Form
     private readonly Color lightBg = Color.FromArgb(244, 247, 252), lightSide = Color.FromArgb(252, 253, 255), lightCard = Color.FromArgb(255, 255, 255);
 
     private Panel? pageHost;
-    private Label? cpuNumber, ramNumber, pageHeading, pageSubheading, statusLabel, switchMeter;
+    private Label? cpuNumber, ramNumber, pageHeading, pageSubheading, statusLabel;
     private string currentPage = "home";
     private readonly System.Windows.Forms.Timer liveTimer = new() { Interval = 1000 };
     private readonly System.Windows.Forms.Timer motionTimer = new() { Interval = 16 };
@@ -223,15 +223,39 @@ public sealed partial class MainForm : Form
         ResumeLayout(true);
     }
 
+    private FlowLayoutPanel? navList;
+    private Panel? navViewport;
+    private int navScroll;
+
     private Control BuildSidebar()
     {
-        var side = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = SidebarColor, Padding = new Padding(20, 26, 20, 20), ColumnCount = 1, RowCount = 3 };
+        var side = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = SidebarColor, Padding = new Padding(20, 22, 20, 18), ColumnCount = 1, RowCount = 3 };
         side.RowStyles.Add(new RowStyle(SizeType.Absolute, 132));
         side.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        side.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
+        side.RowStyles.Add(new RowStyle(SizeType.Absolute, 66));
         side.Controls.Add(new BrandPanel { Dock = DockStyle.Fill, BackColor = SidebarColor }, 0, 0);
 
-        var nav = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, BackColor = SidebarColor, Padding = new Padding(0, 20, 0, 0) };
+        // The list scrolls without a scrollbar. A native one took seventeen pixels off every item
+        // and drew the arrows and the trough he marked, and the fixed 232px items then overflowed
+        // sideways as well, which is what cut the contact button in half. Items are laid out at the
+        // column width here, so there is nothing to scroll sideways, and the wheel moves the list
+        // only when it is taller than the space.
+        navScroll = 0;
+        var viewport = new Panel { Dock = DockStyle.Fill, BackColor = SidebarColor, Margin = new Padding(0), Padding = new Padding(0) };
+        var nav = new FlowLayoutPanel
+        {
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoScroll = false,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            BackColor = SidebarColor,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
+            Location = Point.Empty
+        };
+        navList = nav;
+        navViewport = viewport;
         AddNav(nav, NavGlyph.Home, S.Overview, "home");
         AddNav(nav, NavGlyph.Device, S.DeviceDetails, "device");
         AddNav(nav, NavGlyph.Diagnostics, S.Diagnostics, "diagnostics");
@@ -241,6 +265,15 @@ public sealed partial class MainForm : Form
         AddNav(nav, NavGlyph.Network, S.Network, "network");
         AddNav(nav, NavGlyph.Assistant, S.AIAssistant, "ai");
         AddNav(nav, NavGlyph.Security, S.Security, "security");
+        viewport.Controls.Add(nav);
+        viewport.Resize += (_, _) => LayoutNav();
+        viewport.MouseWheel += (_, e) => ScrollNav(-Math.Sign(e.Delta) * 45);
+        nav.MouseWheel += (_, e) => ScrollNav(-Math.Sign(e.Delta) * 45);
+        side.Controls.Add(viewport, 0, 1);
+
+        // The contact button lives in a footer that never scrolls and is never clipped: it is a
+        // fixed row of the sidebar, with the same 20px margins as the list above it.
+        var footer = new Panel { Dock = DockStyle.Fill, BackColor = SidebarColor, Margin = new Padding(0), Padding = new Padding(0, 14, 0, 0) };
         var contact = new Button
         {
             Dock = DockStyle.Fill,
@@ -258,13 +291,38 @@ public sealed partial class MainForm : Form
         contact.SizeChanged += (_, _) => UiGeometry.ApplyRoundedRegion(contact, 12);
         contact.Paint += (_, e) => PaintWhatsApp(contact, e.Graphics);
         contact.Click += (_, _) => OpenWhatsAppChat();
-        // Inside the scrolling nav, so it stays reachable on a short screen.
-        contact.Width = 232;
-        contact.Height = 52;
-        contact.Margin = new Padding(0, 10, 0, 10);
-        nav.Controls.Add(contact);
-        side.Controls.Add(nav, 0, 1);
+        footer.Controls.Add(contact);
+        side.Controls.Add(footer, 0, 2);
         return side;
+    }
+
+    /// <summary>
+    /// Lays the list out at the column width and keeps the wheel offset inside the list. Called on
+    /// every resize, because the sidebar is rebuilt when the window, the language or the theme changes.
+    /// </summary>
+    private void LayoutNav()
+    {
+        if (navList is null || navViewport is null || navList.IsDisposed || navViewport.IsDisposed) return;
+        var width = Math.Max(0, navViewport.ClientSize.Width);
+        if (width <= 0) return;
+        foreach (Control item in navList.Controls)
+        {
+            item.Width = width;
+            item.Margin = new Padding(0, 0, 0, 4);
+        }
+        var limit = Math.Max(0, navList.PreferredSize.Height - navViewport.ClientSize.Height);
+        navScroll = Math.Clamp(navScroll, 0, limit);
+        navList.Location = new Point(0, -navScroll);
+    }
+
+    private void ScrollNav(int delta)
+    {
+        if (navList is null || navViewport is null || navList.IsDisposed || navViewport.IsDisposed) return;
+        var limit = Math.Max(0, navList.PreferredSize.Height - navViewport.ClientSize.Height);
+        var next = Math.Clamp(navScroll + delta, 0, limit);
+        if (next == navScroll) return;
+        navScroll = next;
+        navList.Location = new Point(0, -navScroll);
     }
 
     private void AddNav(FlowLayoutPanel nav, NavGlyph icon, string title, string page)
@@ -274,8 +332,8 @@ public sealed partial class MainForm : Form
             Text = title,
             Icon = icon,
             Width = 232,
-            Height = 58,
-            Margin = new Padding(0, 0, 0, 9),
+            Height = 40,
+            Margin = new Padding(0, 0, 0, 4),
             Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
             BaseBack = SidebarColor,
             HoverBack = CardColor,
@@ -349,8 +407,6 @@ public sealed partial class MainForm : Form
         pageHeading = new Label { AutoSize = true, Location = new Point(0, 3), Font = new Font("Segoe UI", 30, FontStyle.Bold), ForeColor = MainText, Text = "" };
         pageSubheading = new Label { AutoSize = true, Location = new Point(2, 63), Font = new Font("Segoe UI", 12), ForeColor = SecondaryText, Text = "" };
         statusLabel = new Label { AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right, Font = new Font("Segoe UI", 10), ForeColor = SecondaryText, TextAlign = ContentAlignment.MiddleRight };
-        switchMeter = new Label { AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right, Font = new Font("Segoe UI", 8.5f), ForeColor = SecondaryText, Text = "" };
-        header.Controls.Add(switchMeter);
 
         var actions = new FlowLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, BackColor = Background, Padding = new Padding(0), Margin = new Padding(0) };
         var lang = ToolbarButton(Loc.IsEnglish ? "عربي مصري" : "English");
@@ -377,7 +433,6 @@ public sealed partial class MainForm : Form
         {
             actions.Location = new Point(Math.Max(0, header.ClientSize.Width - actions.Width), 8);
             statusLabel.Location = new Point(Math.Max(0, header.ClientSize.Width - actions.Width - statusLabel.Width - 18), 60);
-            if (switchMeter != null) switchMeter.Location = new Point(Math.Max(0, header.ClientSize.Width - switchMeter.Width - 2), 80);
         };
         return header;
     }
@@ -488,7 +543,8 @@ public sealed partial class MainForm : Form
         pageHost.ResumeLayout(built);
         ResizeCurrentPage();
         clock.Stop();
-        if (switchMeter is { IsDisposed: false }) switchMeter.Text = Loc.Format(S.NavigationTiming, clock.Elapsed.TotalMilliseconds);
+        // How long the switch took is a measurement for the log, not a line on his screen.
+        AppLog.Current.Info($"page {page} shown in {clock.Elapsed.TotalMilliseconds:0} ms");
         if (page == "network") try { networkStateRefresh?.Invoke(); } catch { }
         if (page == "boost") try { sessionStateRefresh?.Invoke(); } catch { }
         if (page == "profiles") try { profileStateRefresh?.Invoke(); } catch { }
@@ -637,35 +693,30 @@ public sealed partial class MainForm : Form
         // The face, its outline and the accent bar are built once per size instead of on every
         // paint: a page switch repaints every card, and rebuilding three paths and a gradient
         // brush per card per paint was a large part of the cost of moving between pages.
-        GraphicsPath? facePath = null, barPath = null;
-        LinearGradientBrush? faceBrush = null;
+        // One flat face, not a gradient with flat panels stacked on it: the content panel painted
+        // its own solid colour over the gradient, and the seam read as a grey box inside the card.
+        // The accent bar that used to sit on the outer edge is gone with it: it was drawn outside
+        // the rounded corner and read as a stray blue line rather than part of the card.
+        GraphicsPath? facePath = null;
         Size cachedSize = Size.Empty;
         var cachedDark = !Dark;
-        var cachedAccent = accent;
         card.Paint += (_, e) =>
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var face = new Rectangle(0, 0, card.Width - 1, card.Height - 1);
-            if (facePath is null || cachedSize != card.Size || cachedDark != Dark || cachedAccent != accent)
+            if (facePath is null || cachedSize != card.Size || cachedDark != Dark)
             {
                 facePath?.Dispose();
-                faceBrush?.Dispose();
-                barPath?.Dispose();
                 facePath = UiGeometry.RoundedPath(face, 16);
-                faceBrush = new LinearGradientBrush(face, ControlPaint.Light(CardColor, Dark ? 0.11f : 0.02f), CardColor, 90f);
-                barPath = UiGeometry.RoundedPath(new Rectangle(Loc.IsEnglish ? 0 : card.Width - 4, 16, 4, Math.Max(26, card.Height - 32)), 2);
                 cachedSize = card.Size;
                 cachedDark = Dark;
-                cachedAccent = accent;
             }
-            g.FillPath(faceBrush!, facePath!);
+            using (var brush = new SolidBrush(CardColor)) g.FillPath(brush, facePath!);
             using (var pen = new Pen(hot ? Color.FromArgb(165, accent) : (Dark ? Color.FromArgb(37, 51, 73) : Color.FromArgb(223, 230, 241)), hot ? 1.5f : 1f))
                 g.DrawPath(pen, facePath!);
-            using (var bar = new SolidBrush(accent))
-                g.FillPath(bar, barPath!);
         };
-        card.Disposed += (_, _) => { facePath?.Dispose(); faceBrush?.Dispose(); barPath?.Dispose(); };
+        card.Disposed += (_, _) => facePath?.Dispose();
         card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -730,27 +781,48 @@ public sealed partial class MainForm : Form
 
     private Control Metric(string title, Label value, Label footLabel, string glyph)
     {
-        var box = new Panel { Dock = DockStyle.Fill, Height = 168, BackColor = CardColor, Margin = new Padding(0, 0, 14, 0), Padding = new Padding(22) };
+        var box = new Panel { Dock = DockStyle.Fill, Height = 150, BackColor = CardColor, Margin = new Padding(0, 0, 14, 0), Padding = new Padding(22, 18, 22, 18) };
         box.SizeChanged += (_, _) => UiGeometry.ApplyRoundedRegion(box, 16);
         box.Paint += (_, e) =>
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var face = new Rectangle(0, 0, box.Width - 1, box.Height - 1);
-            using (var outline = UiGeometry.RoundedPath(face, 16))
-            using (var brush = new LinearGradientBrush(face, ControlPaint.Light(CardColor, Dark ? 0.12f : 0.02f), CardColor, 90f))
-                g.FillPath(brush, outline);
-            using (var outline = UiGeometry.RoundedPath(face, 16))
-            using (var pen = new Pen(Dark ? Color.FromArgb(37, 51, 73) : Color.FromArgb(223, 230, 241)))
-                g.DrawPath(pen, outline);
+            using var outline = UiGeometry.RoundedPath(face, 16);
+            using (var brush = new SolidBrush(CardColor)) g.FillPath(brush, outline);
+            using (var pen = new Pen(Dark ? Color.FromArgb(37, 51, 73) : Color.FromArgb(223, 230, 241))) g.DrawPath(pen, outline);
         };
-        var titleLabel = new Label { Text = title, ForeColor = SecondaryText, Font = new Font("Segoe UI", 10, FontStyle.Bold), Dock = DockStyle.Top, Height = 29 };
-        var glyphLabel = new Label { Text = glyph, ForeColor = accent, Font = new Font("Segoe UI Symbol", 16, FontStyle.Bold), Dock = DockStyle.Right, Width = 35, TextAlign = ContentAlignment.TopRight };
+
+        // The glyph sits on the title's own row and is centred against it. It used to hang in a
+        // column of its own below the title's baseline, which is what made the three cards look
+        // unaligned next to each other.
+        var head = new Panel { Dock = DockStyle.Top, Height = 24, BackColor = CardColor, RightToLeft = RightToLeft.No };
+        var glyphLabel = new Label
+        {
+            Text = glyph,
+            ForeColor = accent,
+            Font = new Font("Segoe UI Symbol", 12, FontStyle.Bold),
+            Dock = DockStyle.Right,
+            Width = 22,
+            TextAlign = ContentAlignment.MiddleCenter
+        };
+        var titleLabel = new Label
+        {
+            Text = title,
+            ForeColor = SecondaryText,
+            Font = new Font("Segoe UI", 10, FontStyle.Bold),
+            Dock = DockStyle.Fill,
+            TextAlign = Loc.IsEnglish ? ContentAlignment.MiddleLeft : ContentAlignment.MiddleRight
+        };
+        head.Controls.Add(titleLabel);
+        head.Controls.Add(glyphLabel);
+
         value.Dock = DockStyle.Fill;
         value.TextAlign = ContentAlignment.MiddleLeft;
+        value.BackColor = CardColor;
+        footLabel.BackColor = CardColor;
         box.Controls.Add(value);
-        box.Controls.Add(glyphLabel);
-        box.Controls.Add(titleLabel);
+        box.Controls.Add(head);
         box.Controls.Add(footLabel);
         return box;
     }
