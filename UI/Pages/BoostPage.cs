@@ -8,7 +8,8 @@ namespace GameLagDoctor.UI;
 
 public sealed partial class MainForm
 {
-    private Label? sessionStateLabel, sessionRemainingLabel;
+    private Label? sessionStateLabel, sessionRemainingLabel, sessionReportLabel;
+    private string sessionReport = string.Empty;
     private ComboBox? sessionDurationBox;
     private Label? benchmarkLabel, competitionLabel, pausedLabel;
     private ListView? competitionList;
@@ -188,6 +189,18 @@ public sealed partial class MainForm
             Margin = new Padding(0, 0, 0, 10)
         };
         AddContent(session, sessionRemainingLabel);
+        sessionReportLabel = new Label
+        {
+            Text = sessionReport,
+            Visible = sessionReport.Length > 0,
+            AutoSize = true,
+            ForeColor = SecondaryText,
+            Font = new Font("Segoe UI", 10),
+            MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0),
+            Margin = new Padding(0, 2, 0, 10)
+        };
+        AddContent(session, sessionReportLabel);
+
         benchmarkLabel = new Label
         {
             Text = S.BenchmarkIntro,
@@ -427,7 +440,14 @@ public sealed partial class MainForm
                 if (maximum.Applied.Count > 0) report += Environment.NewLine + string.Join(" · ", maximum.Applied.Select(key => Loc.T(key)));
                 if (maximum.Skipped.Count > 0) report += Environment.NewLine + Loc.Format(S.MaximumPerformanceSkipped, string.Join(" · ", maximum.Skipped.Select(key => Loc.T(key))));
             }
-            MessageBox.Show(report, "GameLagDoctor", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            // Not a modal dialog: it used to land on top of the game he had just started.
+            sessionReport = report;
+            if (sessionReportLabel is { IsDisposed: false })
+            {
+                sessionReportLabel.Text = report;
+                sessionReportLabel.Visible = true;
+            }
+            TrayHost.Show(S.GamePerformance, Loc.Format(S.PerformanceSessionActive, target.Name));
         }
         catch (Exception ex) { Error(ex.Message); }
         finally { if (sessionToggle is { IsDisposed: false }) sessionToggle.Enabled = true; }

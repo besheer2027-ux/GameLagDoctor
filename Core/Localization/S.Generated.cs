@@ -631,4 +631,9 @@ public static class S
     public static string RestoreIncompleteOne => Loc.T("RestoreIncompleteOne");
     public static string CaptureStillStopping => Loc.T("CaptureStillStopping");
     public static string SessionStarting => Loc.T("SessionStarting");
+    public static string DeepCheckCancel => Loc.T("DeepCheckCancel");
+    public static string DeepCheckCancelled => Loc.T("DeepCheckCancelled");
+    public static string DeepCheckDism => Loc.T("DeepCheckDism");
+    public static string Architecture64 => Loc.T("Architecture64");
+    public static string Architecture32 => Loc.T("Architecture32");
 }

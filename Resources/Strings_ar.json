@@ -622,5 +622,10 @@
   "ProfileSessionNone": "جلسة اللعبة دي من غير مؤقت.",
   "RestoreIncompleteOne": "إعداد واحد مش قادر أرجّعه. هيفضل في السجل والبرنامج هيحاول تاني المرة الجاية.",
   "CaptureStillStopping": "التسجيل اللي قبله لسه بيقف. جرّب تاني بعد لحظة.",
-  "SessionStarting": "ببدأ الجلسة…"
+  "SessionStarting": "ببدأ الجلسة…",
+  "DeepCheckCancel": "وقّف الفحص",
+  "DeepCheckCancelled": "الفحص اتوقف. مفيش أي حاجة اتغيرت على الجهاز.",
+  "DeepCheckDism": "افحص صورة ويندوز كمان بـ DISM (بطيء)",
+  "Architecture64": "64 بت",
+  "Architecture32": "32 بت"
 }

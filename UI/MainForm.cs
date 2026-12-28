@@ -90,6 +90,9 @@ public sealed partial class MainForm : Form
         DoubleBuffered = true;
         AutoScaleMode = AutoScaleMode.Dpi;
 
+        // A tray icon in windowed mode carries a menu: one without a menu is a dead icon.
+        TrayHost.Ensure(BuildTrayMenu());
+
         RenderShell();
         Shown += (_, _) =>
         {
@@ -791,6 +794,21 @@ public sealed partial class MainForm : Form
     /// A tray balloon plus a sound, so the end of a session reaches him when the window is
     /// minimised or a game is full screen. It never takes focus away from the game.
     /// </summary>
+    private ContextMenuStrip BuildTrayMenu()
+    {
+        var menu = new ContextMenuStrip();
+        menu.Items.Add(new ToolStripMenuItem(S.BackgroundOpenWindow, null, (_, _) =>
+        {
+            Show();
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            Activate();
+        }));
+        menu.Items.Add(new ToolStripMenuItem(S.OverlayShow, null, (_, _) => OverlayHost.Current.Toggle()));
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem(S.BackgroundExit, null, (_, _) => Close()));
+        return menu;
+    }
+
     private void NotifySession(string title, string body)
     {
         TrayHost.Show(title, body, ToolTipIcon.Warning, 10000);

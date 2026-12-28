@@ -123,29 +123,35 @@ public sealed class DiagnosticsService
         return report;
     }
 
-    public ScanReport ScanWindowsFileCheck(IProgress<string>? progress = null)
+    /// <summary>
+    /// The Windows file check. SFC always runs; DISM only when it is asked for, because it can take
+    /// twenty minutes on its own. Both can be stopped: cancelling kills the tool and says so.
+    /// </summary>
+    public ScanReport ScanWindowsFileCheck(IProgress<string>? progress = null, bool includeDism = false, CancellationToken token = default)
     {
         var report = new ScanReport();
         var section = new ScanSection(nameof(Core.S.WindowsFileChecks));
         report.Sections.Add(section);
 
-        var checks = new[]
+        var checks = new List<(string Name, string File, string Args, int Timeout)>
         {
-            (Name: "SFC /verifyonly", File: "sfc.exe", Args: "/verifyonly", Timeout: 900000),
-            (Name: "DISM /ScanHealth", File: "dism.exe", Args: "/Online /Cleanup-Image /ScanHealth", Timeout: 1200000)
+            ("SFC /verifyonly", "sfc.exe", "/verifyonly", 900000)
         };
+        if (includeDism) checks.Add(("DISM /ScanHealth", "dism.exe", "/Online /Cleanup-Image /ScanHealth", 1200000));
 
         foreach (var check in checks)
         {
+            token.ThrowIfCancellationRequested();
             progress?.Report(check.File == "sfc.exe" ? Core.S.VerifyingWindowsSystemFiles : Core.S.ScanningTheWindowsImage);
             try
             {
-                var result = runner.Capture(check.File, check.Args, check.Timeout);
+                var result = runner.Capture(check.File, check.Args, check.Timeout, token);
                 var verdict = result.ExitCode == 0 ? Core.S.NoProblemsReported : Core.Loc.Format(Core.S.ReportedAProblemCode, result.ExitCode);
                 section.Lines.Add(ReportLine.FromKey(nameof(Core.S.ReportCheckLine), result.ExitCode == 0 ? "✓" : "⚠", check.Name, verdict));
                 var text = result.Output.Trim();
                 if (text.Length > 0) section.Lines.Add(ReportLine.Text(text.Length > 4000 ? text[..4000] + Environment.NewLine + Core.S.OutputShortened : text));
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 section.Lines.Add(ReportLine.FromKey(nameof(Core.S.ReportCheckLine), "⚠", check.Name, ex.Message));

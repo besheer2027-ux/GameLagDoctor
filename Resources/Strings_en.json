@@ -622,5 +622,10 @@
   "ProfileSessionNone": "This game's session has no timer.",
   "RestoreIncompleteOne": "1 setting could not be put back. It stays in the journal and the app tries again next time.",
   "CaptureStillStopping": "The previous capture is still stopping. Try again in a moment.",
-  "SessionStarting": "Starting the session…"
+  "SessionStarting": "Starting the session…",
+  "DeepCheckCancel": "Stop the check",
+  "DeepCheckCancelled": "The check was stopped. Nothing was changed on the machine.",
+  "DeepCheckDism": "Also scan the Windows image with DISM (slow)",
+  "Architecture64": "64-bit",
+  "Architecture32": "32-bit"
 }

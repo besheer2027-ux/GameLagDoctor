@@ -9,6 +9,9 @@ public readonly record struct ProcessResult(int ExitCode, string Output);
 public interface IProcessRunner
 {
     ProcessResult Capture(string file, string arguments, int timeoutMs);
+
+    /// <summary>Runs a tool and kills it when the token is cancelled. Throws OperationCanceledException then.</summary>
+    ProcessResult Capture(string file, string arguments, int timeoutMs, CancellationToken token);
     void StartDetached(string file, string arguments);
     void StartVisible(string file, string arguments, string? workingDirectory);
 }
@@ -36,6 +39,43 @@ public sealed class ProcessRunner : IProcessRunner
         {
             try { process.Kill(true); } catch { }
             throw new TimeoutException(Core.Loc.Format("ProcessTimedOut", file));
+        }
+        Task.WaitAll(new Task[] { outTask, errTask }, TimeSpan.FromSeconds(5));
+        return new ProcessResult(process.ExitCode, Decode(stdout.ToArray()) + Environment.NewLine + Decode(stderr.ToArray()));
+    }
+
+    public ProcessResult Capture(string file, string arguments, int timeoutMs, CancellationToken token)
+    {
+        using var process = new Process
+        {
+            StartInfo = new ProcessStartInfo(file, arguments)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            }
+        };
+        process.Start();
+        using var stdout = new MemoryStream();
+        using var stderr = new MemoryStream();
+        var outTask = process.StandardOutput.BaseStream.CopyToAsync(stdout);
+        var errTask = process.StandardError.BaseStream.CopyToAsync(stderr);
+
+        var deadline = Environment.TickCount64 + timeoutMs;
+        while (!process.WaitForExit(200))
+        {
+            if (token.IsCancellationRequested)
+            {
+                try { process.Kill(true); } catch { }
+                try { process.WaitForExit(2000); } catch { }
+                throw new OperationCanceledException(token);
+            }
+            if (Environment.TickCount64 > deadline)
+            {
+                try { process.Kill(true); } catch { }
+                throw new TimeoutException(Core.Loc.Format("ProcessTimedOut", file));
+            }
         }
         Task.WaitAll(new Task[] { outTask, errTask }, TimeSpan.FromSeconds(5));
         return new ProcessResult(process.ExitCode, Decode(stdout.ToArray()) + Environment.NewLine + Decode(stderr.ToArray()));

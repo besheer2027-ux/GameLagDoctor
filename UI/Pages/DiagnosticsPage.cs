@@ -7,6 +7,9 @@ namespace GameLagDoctor.UI;
 
 public sealed partial class MainForm
 {
+    /// <summary>The last rendered scan, so switching the language or the theme does not throw it away.</summary>
+    private string lastScanText = string.Empty;
+
     private readonly System.Windows.Forms.Timer scanClock = new() { Interval = 1000 };
     private Stopwatch? activeScanWatch;
     private Label? scanTimerLabel, scanStageLabel;
@@ -30,7 +33,7 @@ public sealed partial class MainForm
         lastLatencyMeasuring = null;
         var card = Card(S.WindowsHealthChecks);
         AddParagraph(card, S.TheQuickScanChecksDriveSpace);
-        var report = Report(S.SelectStartScanToGenerateA);
+        var report = Report(lastScanText.Length > 0 ? lastScanText : S.SelectStartScanToGenerateA);
 
         var scanInfo = new Panel
         {
@@ -50,13 +53,15 @@ public sealed partial class MainForm
 
         Button quick = null!;
         Button deep = null!;
+        Button stopCheck = null!;
+        CancellationTokenSource? scanCancel = null;
         var quickDone = false;
         var progress = new Progress<string>(stage =>
         {
             if (!IsDisposed && scanStageLabel is { IsDisposed: false }) scanStageLabel.Text = stage;
         });
 
-        async Task RunAsync(Button button, Func<ScanReport> work, string runningLabel, bool isDeep)
+        async Task RunAsync(Button button, Func<CancellationToken, ScanReport> work, string runningLabel, bool isDeep)
         {
             quick.Enabled = false;
             deep.Enabled = false;
@@ -70,23 +75,37 @@ public sealed partial class MainForm
             UpdateScanClock();
             scanClock.Start();
             SetStatus(S.ScanningWindows);
+            scanCancel?.Dispose();
+            scanCancel = new CancellationTokenSource();
+            var token = scanCancel.Token;
+            // The slow check can run for fifteen minutes, so it gets a way out.
+            if (stopCheck is { IsDisposed: false }) stopCheck.Visible = isDeep;
             try
             {
-                var result = ScanReportFormatter.Render(await Task.Run(work));
+                var result = ScanReportFormatter.Render(await Task.Run(() => work(token), token));
                 activeScanWatch.Stop();
                 if (isDeep) report.Text = quickDone && report.Text.Trim().Length > 0 ? report.Text.TrimEnd() + Environment.NewLine + Environment.NewLine + result : result;
                 else { report.Text = result; quickDone = true; }
+                lastScanText = report.Text;
                 scanStageLabel.Text = S.ScanCompleted;
                 SetStatus(S.ScanFinished);
+            }
+            catch (OperationCanceledException)
+            {
+                scanStageLabel.Text = S.DeepCheckCancelled;
+                SetStatus(S.DeepCheckCancelled);
+                report.Text = (report.Text.TrimEnd().Length > 0 ? report.Text.TrimEnd() + Environment.NewLine + Environment.NewLine : string.Empty) + S.DeepCheckCancelled;
             }
             catch (Exception ex)
             {
                 report.Text = S.UnableToCompleteTheScan + ex.Message;
+                lastScanText = report.Text;
                 scanStageLabel.Text = S.ScanEndedWithAnError;
                 SetStatus(S.ScanFailed);
             }
             finally
             {
+                if (stopCheck is { IsDisposed: false }) stopCheck.Visible = false;
                 scanClock.Stop();
                 scanProgressBar.Visible = false;
                 UseWaitCursor = false;
@@ -95,10 +114,23 @@ public sealed partial class MainForm
             }
         }
 
-        quick = Action(S.QuickScan, async () => await RunAsync(quick, () => services.Diagnostics.ScanQuick(progress), S.Scanning, false));
-        deep = SecondaryAction(S.WindowsFileCheckSlow, async () => await RunAsync(deep, () => services.Diagnostics.ScanWindowsFileCheck(progress), S.CheckingFiles, true));
+        var dismBox = new CheckBox
+        {
+            Text = S.DeepCheckDism,
+            AutoSize = true,
+            Checked = false,
+            ForeColor = MainText,
+            Font = new Font("Segoe UI", 10),
+            Margin = new Padding(0, 4, 0, 2)
+        };
+        quick = Action(S.QuickScan, async () => await RunAsync(quick, _ => services.Diagnostics.ScanQuick(progress), S.Scanning, false));
+        deep = SecondaryAction(S.WindowsFileCheckSlow, async () => await RunAsync(deep, token => services.Diagnostics.ScanWindowsFileCheck(progress, dismBox.Checked, token), S.CheckingFiles, true));
+        stopCheck = SecondaryAction(S.DeepCheckCancel, () => scanCancel?.Cancel());
+        stopCheck.Visible = false;
         AddContent(card, quick);
         AddContent(card, deep);
+        AddContent(card, stopCheck);
+        AddContent(card, dismBox);
         AddContent(card, scanInfo);
         body.Controls.Add(card);
 

@@ -26,7 +26,7 @@ public sealed partial class MainForm
         cards.Controls.Add(Metric(S.CPULoad, cpuNumber, S.LiveProcessorUsage, "◉"), 0, 0);
         cards.Controls.Add(Metric(S.Memory, ramNumber, S.RAMCurrentlyInUse, "▤"), 1, 0);
         cards.Controls.Add(Metric(S.System,
-            new Label { Text = Environment.Is64BitOperatingSystem ? "64-bit" : "32-bit", Font = new Font("Segoe UI", 28, FontStyle.Bold), ForeColor = accent, AutoSize = true },
+            new Label { Text = Environment.Is64BitOperatingSystem ? S.Architecture64 : S.Architecture32, Font = new Font("Segoe UI", 28, FontStyle.Bold), ForeColor = accent, AutoSize = true },
             $"{Environment.ProcessorCount} {S.LogicalProcessors}", "▣"), 2, 0);
         body.Controls.Add(cards);
 

@@ -6,6 +6,9 @@ namespace GameLagDoctor.UI;
 
 public sealed partial class MainForm
 {
+    /// <summary>The last answer, so a language or theme change does not lose it.</summary>
+    private string lastAiAnswer = string.Empty;
+
     private void BuildAssistant(FlowLayoutPanel body)
     {
         var ai = services.Ai;
@@ -78,7 +81,7 @@ public sealed partial class MainForm
             PlaceholderText = S.WhyDoesMyGameStutter
         };
         AddContent(ask, question);
-        var answer = Report(string.Empty, 320);
+        var answer = Report(lastAiAnswer, 320);
         AddContent(ask, answer);
 
         var askRow = ButtonRow();
@@ -92,10 +95,14 @@ public sealed partial class MainForm
             askButton.Enabled = false;
             answer.Text = S.Thinking;
             UseWaitCursor = true;
-            try { answer.Text = await ai.AskAsync(prompt, CancellationToken.None); }
+            try
+            {
+                answer.Text = await ai.AskAsync(prompt, CancellationToken.None);
+            }
             catch (Exception ex) { answer.Text = ex.Message; }
             finally
             {
+                lastAiAnswer = answer.Text;
                 analyze.Enabled = true;
                 askButton.Enabled = true;
                 UseWaitCursor = false;

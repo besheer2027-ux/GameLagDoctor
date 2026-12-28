@@ -185,11 +185,12 @@ public sealed partial class MainForm
         RefreshLiveMonitor();
     }
 
-    private static Label MetricValue() => new()
+    /// <summary>The big number. It takes the theme's accent, so it follows light and comfort too.</summary>
+    private Label MetricValue() => new()
     {
         Text = "—",
         Font = new Font("Segoe UI", 22, FontStyle.Bold),
-        ForeColor = Color.FromArgb(86, 150, 255),
+        ForeColor = accent,
         AutoSize = true
     };
 
