@@ -401,8 +401,7 @@ public sealed partial class MainForm
                 CloseProcesses(checkedEntries);
             }
 
-            services.Performance.EnableBestPerformance();
-            var results = services.Performance.Apply(target, preferGpu: true, SelectedDuration());
+            var results = services.Performance.Start(target, preferGpu: true, SelectedDuration());
             SetStatus(Loc.Format(S.PerformanceSessionActive, target.Name));
             sessionStateRefresh?.Invoke();
             var report = string.Join(Environment.NewLine, results.Select(message => message.Render()));
@@ -424,7 +423,7 @@ public sealed partial class MainForm
         {
             services.Performance.SetTimer(null);
             var remaining = services.Performance.Restore();
-            SetStatus(remaining == 0 ? S.PreviousPerformanceSettingsRestored : Loc.Format(S.RestoreIncomplete, remaining));
+            SetStatus(remaining == 0 ? S.PreviousPerformanceSettingsRestored : RestoreText.Remaining(remaining));
             if (remaining > 0) AppLog.Current.Warn($"stop session: {remaining} settings could not be put back and stay in the journal");
         }
         catch (Exception ex) { Error(ex.Message); }

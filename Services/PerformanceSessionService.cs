@@ -93,6 +93,31 @@ public sealed class PerformanceSessionService
 
     public void EnableBestPerformance() => powerPlan.EnableBestPerformance();
 
+    /// <summary>
+    /// Starts a session properly, in the only order that works: the session begins first, so the
+    /// power plan and everything after it are recorded against it, then the plan is switched and the
+    /// target prepared. A caller that switched the plan before beginning a session left the plan
+    /// outside it, and the plan then survived the restore.
+    /// </summary>
+    public IReadOnlyList<OperationMessage> Start(ProcessInfoItem target, bool preferGpu = true, TimeSpan? duration = null)
+    {
+        BeginSession();
+        try
+        {
+            EnableBestPerformance();
+            return Apply(target, preferGpu, duration);
+        }
+        finally { journal.ActiveSession = null; }
+    }
+
+    /// <summary>Opens a session id and stamps every entry recorded from now on with it.</summary>
+    public void BeginSession()
+    {
+        if (activeSession is not null) return;
+        activeSession = "session-" + Guid.NewGuid().ToString("n");
+        journal.ActiveSession = activeSession;
+    }
+
     public int? CurrentCoreLimit() => powerPlan.CurrentCoreLimit();
 
     public void SetCoreLimit(int? cores) => powerPlan.SetCoreLimit(cores);
@@ -108,8 +133,7 @@ public sealed class PerformanceSessionService
         targetProcessId = target.Id;
         TargetName = target.Name;
         // Everything recorded from here to the end of the apply belongs to this session.
-        activeSession = "session-" + Guid.NewGuid().ToString("n");
-        journal.ActiveSession = activeSession;
+        BeginSession();
         try { return ApplyCore(target, preferGpu, messages); }
         finally { journal.ActiveSession = null; }
     }
@@ -143,8 +167,7 @@ public sealed class PerformanceSessionService
     /// </summary>
     public int Restore()
     {
-        if (activeSession is not null) journal.RestoreSession(activeSession);
-        else journal.RestoreAll();
+        var failed = activeSession is not null ? journal.RestoreSession(activeSession) : journal.RestoreAll();
         activeSession = null;
         journal.ActiveSession = null;
         targetProcessId = null;
@@ -153,8 +176,8 @@ public sealed class PerformanceSessionService
         deadline = null;
         warned = false;
         expiryAnnounced = false;
-        LastRestoreRemaining = journal.Count;
-        return LastRestoreRemaining;
+        LastRestoreRemaining = failed;
+        return failed;
     }
 
     /// <summary>True when the game closed on its own and the settings were put back.</summary>

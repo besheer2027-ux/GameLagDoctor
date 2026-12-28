@@ -35,17 +35,18 @@ public sealed record GameProfile
         : Path.GetFileNameWithoutExtension(ExecutablePath);
 
     /// <summary>
-    /// True when this profile describes the given running process. It matches on the executable
-    /// name, so a game that updates or moves inside its own folder keeps matching; the recorded
-    /// path is used only to tell two running processes with the same name apart, never to reject a
-    /// match on its own.
+    /// True when this profile describes the given running process. The executable name has to
+    /// match, and when both sides know a path it has to match too, so two games that ship the same
+    /// executable name in different folders stay separate profiles. When one side has no readable
+    /// path the name is all there is to go on. A game that moves to a different folder therefore
+    /// needs its profile added again; the alternative would silently merge two different games.
     /// </summary>
     public bool Matches(string? processName, string? path)
     {
         if (string.IsNullOrWhiteSpace(processName)) return false;
-        if (string.Equals(MatchName, processName, StringComparison.OrdinalIgnoreCase)) return true;
-        // A different name is only accepted when the paths point at the same file.
-        return !string.IsNullOrWhiteSpace(ExecutablePath) && !string.IsNullOrWhiteSpace(path) &&
-               string.Equals(ExecutablePath, path, StringComparison.OrdinalIgnoreCase);
+        if (!string.Equals(MatchName, processName, StringComparison.OrdinalIgnoreCase)) return false;
+        if (!string.IsNullOrWhiteSpace(ExecutablePath) && !string.IsNullOrWhiteSpace(path))
+            return string.Equals(ExecutablePath, path, StringComparison.OrdinalIgnoreCase);
+        return true;
     }
 }

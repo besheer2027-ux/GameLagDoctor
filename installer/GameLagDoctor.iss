@@ -46,7 +46,7 @@ SetupIconFile=..\app.ico
 ; One copy at a time: setup will not install while the app runs, and the uninstaller asks it to
 ; close before anything is restored.
 AppMutex=GameLagDoctor.SingleInstance
-CloseApplications=yes
+CloseApplications=force
 RestartApplications=no
 LicenseFile=..\LICENSE
 ; The app writes only to the user's own AppData folder; leave it alone on uninstall
@@ -57,7 +57,6 @@ LicenseFile=..\LICENSE
 Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
@@ -72,6 +71,13 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Run]
 Filename: "{app}\GameLagDoctor.exe"; Description: "{cm:LaunchProgram,GameLagDoctor}"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+; The start-with-Windows task is created by the app's own card, so setup must remove it too, or
+; uninstalling would leave an elevated logon task pointing at a deleted executable.
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""GameLagDoctor background"" /F"; Flags: runhidden waituntilterminated; RunOnceId: "DeleteStartupTask"
+; And the value 1.9.x wrote under the Run key, which would raise a UAC prompt at every sign-in.
+Filename: "{sys}\reg.exe"; Parameters: "delete ""HKCU\Software\Microsoft\Windows\CurrentVersion\Run"" /v GameLagDoctor /f"; Flags: runhidden waituntilterminated; RunOnceId: "DeleteOldRunValue"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\tools"

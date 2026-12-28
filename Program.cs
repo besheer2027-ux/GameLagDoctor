@@ -44,6 +44,10 @@ internal static class Program
         if (leftBehind > 0)
             AppLog.Current.Warn($"startup restore left {leftBehind} settings that could not be put back; they stay in the journal");
 
+        // 1.9.x wrote a Run value that raises a UAC prompt at every sign-in; it is this app's own
+        // value, so it is removed here and the card's scheduled task is the one entry that remains.
+        services.Startup.RemoveLegacyRunValue();
+
         // The overlay exists from startup in both modes, so its two hotkeys work before it is ever
         // shown, and a panel he left on comes back on.
         OverlayHost.Current.EnsureCreated();

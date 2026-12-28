@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using GameLagDoctor.Core;
+using GameLagDoctor.Core.Formatting;
 using GameLagDoctor.Models;
 using GameLagDoctor.Services;
 
@@ -102,7 +103,7 @@ public sealed partial class MainForm : Form
                 if (services.AutoApply.CheckTargetExit(out var closed, out var remaining))
                 {
                     SetStatus(remaining > 0
-                        ? Loc.Format(S.RestoreIncomplete, remaining)
+                        ? RestoreText.Remaining(remaining)
                         : string.IsNullOrWhiteSpace(closed) ? S.GameClosedCPUPriorityAndPower : Loc.Format(S.AutoApplyRestored, closed));
                     if (remaining > 0) AppLog.Current.Warn($"session restore left {remaining} settings that could not be put back");
                     if (overlayOpenedForGame)
@@ -125,6 +126,20 @@ public sealed partial class MainForm : Form
         motionTimer.Tick += (_, _) => AnimatePage();
         FormClosing += (_, e) =>
         {
+            // Another copy is restoring the journal: stop, even in background mode, and touch nothing.
+            if (SkipRestoreOnClose)
+            {
+                TrayHost.Shutdown();
+                profileTimer.Stop(); profileTimer.Dispose();
+                OverlayHost.Shutdown();
+                liveTimer.Stop(); motionTimer.Stop(); uiTimer.Stop(); monitorTimer.Stop();
+                liveTimer.Dispose(); motionTimer.Dispose(); uiTimer.Dispose(); monitorTimer.Dispose();
+                try { services.Frames.Stop(); } catch { }
+                try { services.Machine.Stop(); } catch { }
+                try { latencyTimer.Stop(); services.Latency.Stop(); } catch { }
+                AppLog.Current.Info("closed without restoring: another copy is putting the machine back");
+                return;
+            }
             if (HideOnClose && e.CloseReason == CloseReason.UserClosing)
             {
                 // Background mode: the tray already belongs to the watcher, so this only hides the
@@ -779,7 +794,7 @@ public sealed partial class MainForm : Form
                 NotifySession(S.SessionEndedTitle, stop ? S.SessionEndedAutoBody : S.SessionEndedBody);
                 if (!stop) break;
                 var remaining = services.SessionTimer.Stop();
-                SetStatus(remaining == 0 ? S.PreviousPerformanceSettingsRestored : Loc.Format(S.RestoreIncomplete, remaining));
+                SetStatus(remaining == 0 ? S.PreviousPerformanceSettingsRestored : RestoreText.Remaining(remaining));
                 sessionStateRefresh?.Invoke();
                 break;
         }

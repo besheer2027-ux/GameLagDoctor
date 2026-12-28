@@ -1,4 +1,5 @@
 using GameLagDoctor.Core;
+using GameLagDoctor.Core.Formatting;
 using GameLagDoctor.Services;
 
 namespace GameLagDoctor.UI;
@@ -71,13 +72,14 @@ public sealed class BackgroundContext : ApplicationContext
                     Show(S.SessionEndingSoonBody, S.SessionEndingSoonTitle);
                     break;
                 case SessionTimerEvent.Expired:
-                    var stop = services.SessionTimer.StopAutomatically;
-                    Show(stop ? S.SessionEndedAutoBody : S.SessionEndedBody, S.SessionEndedTitle);
-                    if (stop)
+                    if (!services.SessionTimer.StopAutomatically)
                     {
-                        var left = services.SessionTimer.Stop();
-                        if (left > 0) AppLog.Current.Warn($"session timer: {left} settings could not be put back");
+                        Show(S.SessionEndedBody, S.SessionEndedTitle);
+                        break;
                     }
+                    var left = services.SessionTimer.Stop();
+                    Show(left == 0 ? S.SessionEndedAutoBody : RestoreText.Remaining(left), S.SessionEndedTitle);
+                    if (left > 0) AppLog.Current.Warn($"session timer: {left} settings could not be put back");
                     break;
             }
             if (services.AutoApply.CheckTargetExit(out var closed, out var remaining) && !string.IsNullOrWhiteSpace(closed))
@@ -88,7 +90,7 @@ public sealed class BackgroundContext : ApplicationContext
                     OverlayHost.Current.Hide();
                     overlayOpenedForGame = false;
                 }
-                Show(Loc.Format(S.AutoApplyRestored, closed));
+                Show(remaining == 0 ? Loc.Format(S.AutoApplyRestored, closed) : RestoreText.Remaining(remaining));
             }
         }
         catch { /* the watcher must survive anything one tick throws */ }

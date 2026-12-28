@@ -530,7 +530,7 @@
   "CompetitionPausedList": "متوقف في الجلسة دي: {0}",
   "CannotPauseAnApplication": "ده برنامج مش خدمة. اقفله بنفسك لو عايزه يمشي.",
   "CannotPauseASystemService": "الخدمة دي جزء من ويندوز نفسه ومش هتتوقف.",
-  "ServicePausedForTheSession": "{0} اتوقفت، وهترجع تشتغل لما الجلسة تخلص.",
+  "ServicePausedForTheSession": "{0} اتوقفت. هترجع تشتغل لما تقفل البرنامج، أو لما تشغلها بنفسك تاني.",
   "CouldNotPauseService": "مش قادر أوقف {0}: {1}",
   "GameProfiles": "بروفايلات الألعاب",
   "GameProfilesPageSubtitle": "جهّز اللعبة أوتوماتيك أول ما تفتح",
@@ -619,5 +619,6 @@
   "OverlayHotkeysTaken": "Ctrl+Alt+O أو Ctrl+Alt+M مستخدمين في برنامج تاني، فالشورت كاتس دي مش شغالة هنا. استخدم الأزرار اللي في الكارت ده.",
   "ProfileSessionLength": "مدة الجلسة للعبة المختارة:",
   "ProfileSessionSaved": "جلسة اللعبة دي هتكون {0} دقيقة.",
-  "ProfileSessionNone": "جلسة اللعبة دي من غير مؤقت."
+  "ProfileSessionNone": "جلسة اللعبة دي من غير مؤقت.",
+  "RestoreIncompleteOne": "إعداد واحد مش قادر أرجّعه. هيفضل في السجل والبرنامج هيحاول تاني المرة الجاية."
 }

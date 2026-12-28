@@ -44,9 +44,8 @@ public sealed class AutoApplyService
         if (profiles.FindRunning() is not { } found) return null;
 
         var (profile, app) = found;
-        performance.EnableBestPerformance();
         var duration = profile.SessionMinutes is int minutes && minutes > 0 ? TimeSpan.FromMinutes(minutes) : (TimeSpan?)null;
-        var messages = performance.Apply(app, preferGpu: true, duration);
+        var messages = performance.Start(app, preferGpu: true, duration);
 
         activeApplication = app.Name;
         captureStarted = false;

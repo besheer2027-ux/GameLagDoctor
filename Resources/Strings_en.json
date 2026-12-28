@@ -530,7 +530,7 @@
   "CompetitionPausedList": "Paused for this session: {0}",
   "CannotPauseAnApplication": "That is an application, not a service. Close it yourself if you want it gone.",
   "CannotPauseASystemService": "That service is part of running Windows and will not be paused.",
-  "ServicePausedForTheSession": "{0} paused; it starts again when the session ends.",
+  "ServicePausedForTheSession": "{0} paused. It starts again when the app exits, or when you start it again yourself.",
   "CouldNotPauseService": "Could not pause {0}: {1}",
   "GameProfiles": "Game profiles",
   "GameProfilesPageSubtitle": "Prepare a game automatically when it starts",
@@ -619,5 +619,6 @@
   "OverlayHotkeysTaken": "Ctrl+Alt+O or Ctrl+Alt+M is already used by another program, so those hotkeys do nothing here. Use the buttons on this card instead.",
   "ProfileSessionLength": "Session length for the selected game:",
   "ProfileSessionSaved": "This game's session will last {0} minutes.",
-  "ProfileSessionNone": "This game's session has no timer."
+  "ProfileSessionNone": "This game's session has no timer.",
+  "RestoreIncompleteOne": "1 setting could not be put back. It stays in the journal and the app tries again next time."
 }

@@ -70,7 +70,7 @@ public sealed class AppServices
         Benchmark = new SessionBenchmarkService(Frames);
         Background = new BackgroundLoadService(Wmi, PowerShell, Journal);
         Profiles = new GameProfileService(AppPaths.ProfilesFile);
-        Startup = new StartupRegistrationService(Processes);
+        Startup = new StartupRegistrationService(Processes, Registry);
         AutoApply = new AutoApplyService(Profiles, Performance, Frames);
         SessionTimer = new SessionTimerService(Performance, Settings);
         Updates = new UpdateService();

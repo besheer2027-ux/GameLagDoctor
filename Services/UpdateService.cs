@@ -51,12 +51,6 @@ public sealed class UpdateService
     public static Version CurrentVersion =>
         Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(1, 9, 1);
 
-    /// <summary>
-    /// False until a code-signing certificate exists: with no certificate there is no signature to
-    /// check, so the app must not pretend it verified a download.
-    /// </summary>
-    public bool CanVerifySignature => false;
-
     public async Task<UpdateCheckResult> CheckAsync(CancellationToken cancellation = default)
     {
         try
@@ -129,7 +123,10 @@ public sealed class UpdateService
         }
         if (numbers.Count == 0) return false;
         while (numbers.Count < 3) numbers.Add(0);
-        version = new Version(numbers[0], numbers[1], numbers[2]);
+        // A fourth component is kept: a release can carry one.
+        version = numbers.Count >= 4
+            ? new Version(numbers[0], numbers[1], numbers[2], numbers[3])
+            : new Version(numbers[0], numbers[1], numbers[2]);
         return true;
     }
 }
