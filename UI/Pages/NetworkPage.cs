@@ -138,16 +138,33 @@ public sealed partial class MainForm
 
         var report = Report(S.NothingAppliedYet, 170);
         AddContent(tweaks, report);
-        networkToggle.Click += (_, _) =>
+        networkToggle.Click += async (_, _) =>
         {
-            var messages = services.Network.IsApplied
-                ? services.Network.Restore()
-                : services.Network.Apply(null, nagle.Checked, throttle.Checked, nic.Checked, false, background.Checked);
-            report.Text = messages.Count == 0
-                ? S.NothingToChange
-                : string.Join(Environment.NewLine, messages.Select(message => message.Render()));
-            RefreshNetworkState();
-            SetStatus(services.Network.IsApplied ? S.NetworkTuningIsOn : S.NetworkSettingsRestored);
+            // Applying writes registry values for every adapter and asks sc.exe about three
+            // services; on the UI thread that froze the window for seconds.
+            var toggle = networkToggle!;
+            toggle.Enabled = false;
+            SetStatus(S.ApplyingChanges);
+            try
+            {
+                var messages = await Task.Run(() => services.Network.IsApplied
+                    ? services.Network.Restore()
+                    : services.Network.Apply(null, nagle.Checked, throttle.Checked, nic.Checked, false, background.Checked));
+                report.Text = messages.Count == 0
+                    ? S.NothingToChange
+                    : string.Join(Environment.NewLine, messages.Select(message => message.Render()));
+                SetStatus(services.Network.IsApplied ? S.NetworkTuningIsOn : S.NetworkSettingsRestored);
+            }
+            catch (Exception ex)
+            {
+                report.Text = ex.Message;
+                SetStatus(ex.Message);
+            }
+            finally
+            {
+                if (!toggle.IsDisposed) toggle.Enabled = true;
+                RefreshNetworkState();
+            }
         };
         RefreshNetworkState();
         body.Controls.Add(tweaks);

@@ -36,7 +36,7 @@ GameLagDoctor is a Windows desktop utility for checking hardware and system heal
 | **Overlay** | A small always-on-top panel over the game with the numbers you pick: FPS, 1% low, frametime, worst frame. Draggable, position remembered per monitor, and click-through while locked. |
 | **Background watcher** | The same watcher with no window: a tray icon and an optional start-with-Windows entry, so saved games are prepared without opening the app. |
 | **Security** | Quick and full scans through Microsoft Defender already installed in Windows. |
-| **Comfort** | English/Egyptian Arabic UI, dark, light and a warm eye-comfort appearance, and a navigation timing meter. |
+| **Comfort** | English/Egyptian Arabic UI, dark, light and a warm eye-comfort appearance. |
 | **Updates** | A check of this project's GitHub releases. It tells you when a newer version exists and links to it; it never downloads or installs anything by itself. |
 
 ## How the app protects your machine
@@ -51,9 +51,9 @@ GameLagDoctor is a Windows desktop utility for checking hardware and system heal
 
 **[Download the latest release](https://github.com/besheer2027-ux/GameLagDoctor/releases/latest)** - one ZIP, no GitHub account needed.
 
-1. Open the Releases page and download the ZIP for the newest version, for example `GameLagDoctor-win64-1.9.1.zip`.
-2. Extract the ZIP to any folder you can write to, for example `C:\Users\<you>\GameLagDoctor`.
-3. Run `GameLagDoctor.exe`. Windows asks for administrator permission, because the diagnostics need it. The app is not code-signed yet, so SmartScreen may warn you the first time; choose **More info** then **Run anyway**.
+1. Open the Releases page and download the ZIP for the newest version, for example `GameLagDoctor-1.9.1.zip`.
+2. Extract the ZIP to any folder you can write to, for example `C:\Users\<you>\GameLagDoctor`. It holds two folders: `App` with the program itself, ready to run on a PC with no .NET installed, and `Installer` with the script that builds the setup program.
+3. Run `App\GameLagDoctor.exe`. Windows asks for administrator permission, because the diagnostics need it. The app is not code-signed yet, so SmartScreen may warn you the first time; choose **More info** then **Run anyway**.
 
 ### Installer
 
@@ -68,8 +68,8 @@ The app itself requires administrator, because the diagnostics and the performan
 The setup program is built on your own machine:
 
 1. Install [Inno Setup 6](https://jrsoftware.org/isdl.php); it is free.
-2. Extract the self-contained build so the folder `app-self-contained-win-x64` sits next to `installer`.
-3. Double-click `installer\Build-Installer.cmd`.
+2. Put the app build where the script can find it: the delivery package already lays it out as `App` next to `Installer`. From a source build, `./build-release.ps1` leaves the same payload in `artifacts\publish-win-x64`, which the script also accepts.
+3. Double-click `Installer\Build-Installer.cmd`.
 
 It stops and says what is missing rather than producing a broken setup, and the finished file lands in `installer\Output`. `./build-release.ps1` produces the same payload from source, together with the x86 bundle.
 
@@ -205,9 +205,9 @@ GameLagDoctor برنامج لويندوز بيساعدك تتابع استهلا
 
 **[نزّل أحدث إصدار من هنا](https://github.com/besheer2027-ux/GameLagDoctor/releases/latest)** - ملف ZIP واحد، ومش محتاج حساب GitHub.
 
-1. افتح صفحة Releases ونزّل ملف الـ ZIP لأحدث نسخة، مثلًا `GameLagDoctor-win64-1.9.1.zip`.
-2. فك الضغط في أي فولدر تقدر تكتب فيه، مثلًا `C:\Users\<اسمك>\GameLagDoctor`.
-3. شغّل `GameLagDoctor.exe`. ويندوز هيطلب صلاحية مسؤول لأن الفحوصات محتاجاها. البرنامج لسه مش موقّع بشهادة، فممكن SmartScreen يحذّرك أول مرة؛ اختار **More info** وبعدها **Run anyway**.
+1. افتح صفحة Releases ونزّل ملف الـ ZIP لأحدث نسخة، مثلًا `GameLagDoctor-1.9.1.zip`.
+2. فك الضغط في أي فولدر تقدر تكتب فيه، مثلًا `C:\Users\<اسمك>\GameLagDoctor`. جواه فولدرين: `App` فيه البرنامج جاهز يشتغل على أي جهاز من غير .NET، و`Installer` فيه السكريبت اللي بيبني ملف التثبيت.
+3. شغّل `App\GameLagDoctor.exe`. ويندوز هيطلب صلاحية مسؤول لأن الفحوصات محتاجاها. البرنامج لسه مش موقّع بشهادة، فممكن SmartScreen يحذّرك أول مرة؛ اختار **More info** وبعدها **Run anyway**.
 
 ### المثبّت
 

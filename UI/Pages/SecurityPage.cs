@@ -39,8 +39,9 @@ public sealed partial class MainForm
             }
         });
         AddContent(health, securityCheck);
+        // The report sat on the page background between two cards, which read as a stray text box.
+        AddContent(health, securityReport);
         body.Controls.Add(health);
-        body.Controls.Add(securityReport);
 
         var card = Card(S.MicrosoftDefender);
         AddParagraph(card, S.RunAQuickOrFullScan);

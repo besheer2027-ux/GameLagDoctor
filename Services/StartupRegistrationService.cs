@@ -64,6 +64,15 @@ public sealed class StartupRegistrationService
         }
     }
 
+    /// <summary>
+    /// The last answer Windows gave, or null when it has not been asked yet. A page reads this so
+    /// it never starts schtasks on the UI thread; the refresh that fills it runs on a task.
+    /// </summary>
+    public bool? KnownRegistered
+    {
+        get { lock (cacheGate) return cachedRegistered; }
+    }
+
     /// <summary>Asks Windows again and updates the cache. Safe to call off the UI thread.</summary>
     public bool RefreshNow()
     {

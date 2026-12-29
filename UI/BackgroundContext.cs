@@ -53,17 +53,47 @@ public sealed class BackgroundContext : ApplicationContext
         catch { }
     }
 
+    /// <summary>
+    /// The watcher's one pass. Preparing a game and stopping a session both run powercfg, sc.exe
+    /// and bcdedit, which took seconds on the thread that also owns the tray icon; the work runs on
+    /// a task and the visible parts are marshalled back, so the tray never goes unresponsive.
+    /// </summary>
     private void Tick()
+    {
+        if (Interlocked.Exchange(ref ticking, 1) == 1) return;
+        Task.Run(() =>
+        {
+            try { TickCore(); }
+            catch (Exception error) { AppLog.Current.Warn("background tick failed: " + error.Message); }
+            finally { Interlocked.Exchange(ref ticking, 0); }
+        });
+    }
+
+    private int ticking;
+
+    private void OnUiThread(Action action)
+    {
+        try
+        {
+            if (marshal.IsHandleCreated) marshal.BeginInvoke(action);
+        }
+        catch { }
+    }
+
+    private void TickCore()
     {
         try
         {
             if (services.AutoApply.Poll() is { } result)
             {
-                Show(Loc.Format(S.AutoApplyDone, result.Application));
+                OnUiThread(() => Show(Loc.Format(S.AutoApplyDone, result.Application)));
                 if (result.Profile.ShowOverlay)
                 {
-                    OverlayHost.Current.Show();
-                    overlayOpenedForGame = true;
+                    OnUiThread(() =>
+                    {
+                        OverlayHost.Current.Show();
+                        overlayOpenedForGame = true;
+                    });
                 }
             }
             if (services.Frames.TakeFallbackRequest())
@@ -71,16 +101,16 @@ public sealed class BackgroundContext : ApplicationContext
             switch (services.SessionTimer.Tick())
             {
                 case SessionTimerEvent.Warning:
-                    Show(S.SessionEndingSoonBody, S.SessionEndingSoonTitle);
+                    OnUiThread(() => Show(S.SessionEndingSoonBody, S.SessionEndingSoonTitle));
                     break;
                 case SessionTimerEvent.Expired:
                     if (!services.SessionTimer.StopAutomatically)
                     {
-                        Show(S.SessionEndedBody, S.SessionEndedTitle);
+                        OnUiThread(() => Show(S.SessionEndedBody, S.SessionEndedTitle));
                         break;
                     }
                     var left = services.SessionTimer.Stop();
-                    Show(left == 0 ? S.SessionEndedAutoBody : RestoreText.Remaining(left), S.SessionEndedTitle);
+                    OnUiThread(() => Show(left == 0 ? S.SessionEndedAutoBody : RestoreText.Remaining(left), S.SessionEndedTitle));
                     if (left > 0) AppLog.Current.Warn($"session timer: {left} settings could not be put back");
                     break;
             }
@@ -89,10 +119,10 @@ public sealed class BackgroundContext : ApplicationContext
                 if (remaining > 0) AppLog.Current.Warn($"session restore left {remaining} settings that could not be put back");
                 if (overlayOpenedForGame)
                 {
-                    OverlayHost.Current.Hide();
+                    OnUiThread(OverlayHost.Current.Hide);
                     overlayOpenedForGame = false;
                 }
-                Show(remaining == 0 ? Loc.Format(S.AutoApplyRestored, closed) : RestoreText.Remaining(remaining));
+                OnUiThread(() => Show(remaining == 0 ? Loc.Format(S.AutoApplyRestored, closed) : RestoreText.Remaining(remaining)));
             }
         }
         catch { /* the watcher must survive anything one tick throws */ }

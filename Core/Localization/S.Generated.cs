@@ -637,4 +637,6 @@ public static class S
     public static string Architecture64 => Loc.T("Architecture64");
     public static string Architecture32 => Loc.T("Architecture32");
     public static string CaptureFellBackToEvery => Loc.T("CaptureFellBackToEvery");
+    public static string ClosingCheckedApps => Loc.T("ClosingCheckedApps");
+    public static string ApplyingChanges => Loc.T("ApplyingChanges");
 }

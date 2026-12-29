@@ -211,12 +211,19 @@ public sealed partial class MainForm
         return background;
     }
 
-    private void ToggleStartWithWindows(bool wanted)
+    private async void ToggleStartWithWindows(bool wanted)
     {
         if (refreshingProfiles) return;
         try
         {
-            var success = wanted ? services.Startup.Register(out var error) : services.Startup.Unregister(out error);
+            // schtasks is started here, and it can take seconds: off the UI thread, then reported.
+            if (startWithWindowsBox is { IsDisposed: false }) startWithWindowsBox.Enabled = false;
+            SetStatus(S.ApplyingChanges);
+            var (success, error) = await Task.Run(() =>
+            {
+                var ok = wanted ? services.Startup.Register(out var message) : services.Startup.Unregister(out message);
+                return (ok, message);
+            });
             if (!success)
             {
                 Error(Loc.Format(S.BackgroundRegisterFailed, error ?? string.Empty));
@@ -227,6 +234,7 @@ public sealed partial class MainForm
             else SetStatus(wanted ? S.BackgroundRegistered : S.BackgroundNotRegistered);
         }
         catch (Exception ex) { Error(ex.Message); }
+        finally { if (startWithWindowsBox is { IsDisposed: false }) startWithWindowsBox.Enabled = true; }
         RefreshProfilesPage();
     }
 
@@ -296,11 +304,15 @@ public sealed partial class MainForm
                     : S.OverlayUnlocked;
             }
 
-            // One cached read per refresh; the query itself is warmed off the UI thread below.
-            var registered = services.Startup.IsRegistered;
-            if (startWithWindowsBox is not null) startWithWindowsBox.Checked = registered;
-            if (backgroundStateLabel is not null)
-                backgroundStateLabel.Text = registered ? S.BackgroundRegistered : S.BackgroundNotRegistered;
+            // Nothing here starts schtasks: the page shows the last answer Windows gave and a task
+            // refreshes it. The first build of this page used to wait on schtasks on the UI thread.
+            var registered = services.Startup.KnownRegistered;
+            if (registered is bool known)
+            {
+                if (startWithWindowsBox is not null) startWithWindowsBox.Checked = known;
+                if (backgroundStateLabel is not null)
+                    backgroundStateLabel.Text = known ? S.BackgroundRegistered : S.BackgroundNotRegistered;
+            }
             _ = Task.Run(() =>
             {
                 try

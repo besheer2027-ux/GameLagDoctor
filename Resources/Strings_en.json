@@ -628,5 +628,7 @@
   "DeepCheckDism": "Also scan the Windows image with DISM (slow)",
   "Architecture64": "64-bit",
   "Architecture32": "32-bit",
-  "CaptureFellBackToEvery": "No frames came from that process, so this capture now follows every application. Choose the game again to follow only it."
+  "CaptureFellBackToEvery": "No frames came from that process, so this capture now follows every application. Choose the game again to follow only it.",
+  "ClosingCheckedApps": "Closing the checked apps…",
+  "ApplyingChanges": "Applying…"
 }

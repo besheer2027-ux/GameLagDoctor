@@ -7,8 +7,8 @@
 
 ## ١. فك الضغط وتجهيز الفولدر
 
-- فك ضغط `GameLagDoctor-1.9.1-win-x64-framework-dependent.zip` في فولدر على الديسكتوب، مثلاً `GameLagDoctor`.
-- اتأكد إن جوه الفولدر الملفين دول مع بعض: `GameLagDoctor.exe` و `PresentMon.exe`.
+- فك ضغط `GameLagDoctor-1.9.1.zip` في فولدر على الديسكتوب، مثلاً `GameLagDoctor`.
+- افتح فولدر `App` جواه، واتأكد إن الملفين دول مع بعض: `GameLagDoctor.exe` و `PresentMon.exe`.
 
 **المفروض تشوف:** الاتنين موجودين جنب بعض في نفس الفولدر.
 

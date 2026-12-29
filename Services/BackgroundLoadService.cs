@@ -43,6 +43,7 @@ public sealed class BackgroundLoadService
 
     private readonly Dictionary<int, (TimeSpan Cpu, ulong Bytes)> previous = new();
     private DateTime previousAt = DateTime.MinValue;
+    private int primed;
     private readonly List<string> paused = new();
 
     public BackgroundLoadService(IWmiClient wmi, IPowerShellRunner powerShell, ChangeJournalService journal)
@@ -66,6 +67,12 @@ public sealed class BackgroundLoadService
     /// <summary>Top consumers right now, with the services among them marked pausable.</summary>
     public IReadOnlyList<LoadItem> Sample()
     {
+        // Every figure here is a delta between two readings, so the first pass had nothing to
+        // subtract: every percentage came out zero and the list came back empty, which reads on
+        // the page as "nothing is competing" when nothing had been measured yet. The baseline is
+        // taken here, one short interval apart, so one call already carries real numbers.
+        if (Volatile.Read(ref primed) == 0) Prime();
+
         var now = DateTime.UtcNow;
         double elapsedMs;
         lock (previous) elapsedMs = previousAt == DateTime.MinValue ? 0 : (now - previousAt).TotalMilliseconds;
@@ -127,6 +134,35 @@ public sealed class BackgroundLoadService
             .ThenByDescending(item => item.DiskMbPerSecond)
             .Take(TopCount)
             .ToList();
+    }
+
+    /// <summary>
+    /// The first half of a delta: read every process once, wait a moment, and let the caller's own
+    /// pass do the measuring. Called once, on the thread that samples, never on the UI thread.
+    /// </summary>
+    private void Prime()
+    {
+        var baseline = new Dictionary<int, (TimeSpan Cpu, ulong Bytes)>();
+        foreach (var process in Process.GetProcesses())
+        {
+            try
+            {
+                if (process.Id > 4) baseline[process.Id] = (process.TotalProcessorTime, ReadIoBytes(process));
+            }
+            catch { }
+            finally { process.Dispose(); }
+        }
+
+        lock (previous)
+        {
+            previous.Clear();
+            foreach (var pair in baseline) previous[pair.Key] = pair.Value;
+            previousAt = DateTime.UtcNow;
+        }
+
+        Interlocked.Exchange(ref primed, 1);
+        // Long enough for a busy process to have moved, short enough that the card does not wait.
+        Thread.Sleep(300);
     }
 
     /// <summary>

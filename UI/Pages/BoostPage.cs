@@ -320,7 +320,8 @@ public sealed partial class MainForm
         IReadOnlyList<LoadItem> items;
         try
         {
-            await Task.Run(() => services.Background.Sample());
+            // One pass. The service takes its own baseline now, so a second sweep here would only
+            // repeat a full process enumeration and a WMI service query for the same numbers.
             items = await Task.Run(() => services.Background.Sample());
         }
         catch (Exception ex)
@@ -422,7 +423,7 @@ public sealed partial class MainForm
                 var names = string.Join(Environment.NewLine, checkedEntries.Select(entry => "• " + entry.Label));
                 var confirmClose = Loc.Format(S.TheseCheckedAppsWillBeClosed, names);
                 if (MessageBox.Show(confirmClose, "GameLagDoctor", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-                CloseProcesses(checkedEntries);
+                await CloseProcessesAsync(checkedEntries);
             }
 
             // Around twenty-five processes are launched by a session start; on the UI thread that
@@ -512,7 +513,7 @@ public sealed partial class MainForm
         list.EndUpdate();
     }
 
-    private void CloseCheckedApps(ListView list)
+    private async void CloseCheckedApps(ListView list)
     {
         var entries = list.CheckedItems.Cast<ListViewItem>()
             .Select(item => item.Tag as ProcessInfoItem)
@@ -524,15 +525,24 @@ public sealed partial class MainForm
             Error(S.CheckAtLeastOneApplicationTo);
             return;
         }
-        CloseProcesses(entries);
+        await CloseProcessesAsync(entries);
         RefreshProcessList(list);
     }
 
-    private bool CloseProcesses(IReadOnlyCollection<ProcessInfoItem> entries)
+    /// <summary>
+    /// Closing asks each app to exit and then waits up to eight seconds for it. On the UI thread
+    /// that froze the window for every app that was ticked, so the waiting runs on a task and only
+    /// the report comes back to the window.
+    /// </summary>
+    private async Task<bool> CloseProcessesAsync(IReadOnlyCollection<ProcessInfoItem> entries)
     {
-        var failures = services.ProcessCatalog.Close(entries);
+        SetStatus(S.ClosingCheckedApps);
+        IReadOnlyList<string> failures;
+        try { failures = await Task.Run(() => services.ProcessCatalog.Close(entries)); }
+        catch (Exception ex) { failures = new[] { ex.Message }; }
         if (failures.Count > 0)
             MessageBox.Show(S.SomeApplicationsCouldNotBeClosed + string.Join("\r\n", failures), "GameLagDoctor", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        SetStatus(string.Empty);
         return failures.Count == 0;
     }
 }
