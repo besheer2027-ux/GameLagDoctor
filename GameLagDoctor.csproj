@@ -35,7 +35,11 @@
     <None Include="LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="README.md" Link="README.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <None Include="tools\presentmon\PresentMon.exe" Link="PresentMon.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- ExcludeFromSingleFile: a single-file publish bundles native binaries into the app and
+         extracts them to a temp folder at run time, so PresentMon.exe never appeared next to the
+         app and the capture tool was reported missing on a machine that had it. This metadata
+         keeps it a real file in the publish folder, in every publish shape. -->
+    <None Include="tools\presentmon\PresentMon.exe" Link="PresentMon.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <None Include="tools\presentmon\LICENSE-PresentMon.txt" Link="LICENSE-PresentMon.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

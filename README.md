@@ -94,11 +94,13 @@ dotnet restore GameLagDoctor.csproj
 dotnet build GameLagDoctor.csproj -c Release
 ```
 
-Publish one architecture directly:
+Publish one architecture directly, from the repository root so the bundled capture tool is found:
 
 ```powershell
-dotnet publish GameLagDoctor.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/win-x64
+dotnet publish GameLagDoctor.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/publish-win-x64
 ```
+
+That folder is complete: the single-file app, `PresentMon.exe` beside it, and the licence, notices and README. The project keeps `PresentMon.exe` out of the single-file bundle on purpose, because a bundled copy is extracted to a temporary folder at run time and the app then reports the capture tool as missing. `artifacts/publish-win-x64` is also the folder the installer script expects, so the same build feeds `Installer\Build-Installer.cmd`.
 
 Use `win-x86` instead of `win-x64` for a 32-bit build. To create both architectures and the install bundle, run:
 
