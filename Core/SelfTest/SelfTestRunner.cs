@@ -55,6 +55,8 @@ public sealed class SelfTestRunner
         Run("session: a real session changes the machine and puts it back", FullSession);
         Run("capture: stop then start immediately still captures frames", CaptureLifecycle);
         Run("capture: a silent target falls back to every application", CaptureFallback);
+        Run("machine: the operating system is named from its build, not from ProductName", WindowsVersionOnThisMachine);
+        Run("machine: the build-to-name rule, on the machines this one is not", WindowsVersionDerivation);
         Run("localisation: both files load, same keys, no empty text", Localisation);
         Run("settings: write, reload, read back", Settings);
 
@@ -113,6 +115,72 @@ public sealed class SelfTestRunner
             failed++;
             Console.WriteLine("FAIL  " + name + "  " + error.GetType().Name + ": " + error.Message);
         }
+    }
+
+    // ---------------------------------------------------------------- machine facts
+
+    /// <summary>
+    /// The bug this check exists for: a Windows 11 machine was reported as Windows 10, because the
+    /// registry's ProductName still says Windows 10 on Windows 11 and the app printed it as it found
+    /// it. This reads the real machine, so it fails on any machine where the naming slips back.
+    /// </summary>
+    private (bool, string) WindowsVersionOnThisMachine()
+    {
+        var windows = WindowsVersionInfo.Read(services.Registry);
+        if (windows.Build <= 0) return (false, "no build number could be read from the kernel");
+        if (!windows.DisplayName.StartsWith("Windows", StringComparison.Ordinal))
+            return (false, "the name is not a Windows name: " + windows.DisplayName);
+
+        const string versionKey = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+        var productName = services.Registry.ReadString(RegistryHive.LocalMachine, RegistryView.Registry64, versionKey, "ProductName")
+                          ?? services.Registry.ReadString(RegistryHive.LocalMachine, RegistryView.Registry32, versionKey, "ProductName");
+        var detail = windows.LogLine + "; ProductName says " + (productName ?? "(nothing)")
+                     + "; this process reports " + Environment.OSVersion.VersionString;
+
+        if (windows.ProcessSeesOlderBuild)
+            return (false, "this process is told an older build than the kernel reports, so the manifest's supportedOS entry is not in effect: " + detail);
+        if (windows.IsWindows11 && productName is not null && productName.Contains("Windows 10", StringComparison.OrdinalIgnoreCase))
+            return (false, "Windows 11 is being named from ProductName, which is the bug: " + detail);
+        return (true, detail);
+    }
+
+    /// <summary>One machine to name, as Windows would record it.</summary>
+    private sealed record VersionCase(
+        int Build, int Revision, string? ProductName, string? EditionId,
+        string? DisplayVersion, string? ReleaseId, int ProductType, string Name, string? Release);
+
+    /// <summary>
+    /// The naming rule run against machines this one is not: a Windows 11 build whose ProductName still
+    /// says Windows 10, a Windows 10 machine, a server, and a build with no release name recorded.
+    /// </summary>
+    private static (bool, string) WindowsVersionDerivation()
+    {
+        var cases = new[]
+        {
+            new VersionCase(22631, 4317, "Windows 10 Pro", "Professional", "23H2", "23H2", 1, "Windows 11 Pro", "23H2"),
+            new VersionCase(26100, 1742, "Windows 10 Pro", "Professional", "24H2", "24H2", 1, "Windows 11 Pro", "24H2"),
+            new VersionCase(26200, 0, "Windows 10 Home", "Core", "25H2", "25H2", 1, "Windows 11 Home", "25H2"),
+            new VersionCase(19045, 5000, "Windows 10 Pro", "Professional", "22H2", "22H2", 1, "Windows 10 Pro", "22H2"),
+            // Nothing records the release name: it comes from the build, and an unknown build gets none.
+            new VersionCase(22631, 0, "Windows 10 Pro", "Professional", null, null, 1, "Windows 11 Pro", "23H2"),
+            new VersionCase(22621, 0, "Windows 10 Pro", null, null, null, 1, "Windows 11 Pro", "22H2"),
+            new VersionCase(20348, 0, "Windows Server 2022 Standard", "ServerStandard", null, null, 3, "Windows Server 2022 Standard", null),
+            new VersionCase(22000, 0, "Windows 10 Pro", "Professional", "", "", 1, "Windows 11 Pro", "21H2")
+        };
+
+        var failures = new List<string>();
+        foreach (var item in cases)
+        {
+            var described = WindowsVersionInfo.Describe(10, 0, item.Build, item.Revision, item.ProductName,
+                item.EditionId, item.DisplayVersion, item.ReleaseId, item.ProductType);
+            if (described.DisplayName == item.Name && described.Release == item.Release) continue;
+            failures.Add("build " + item.Build + " gave " + described.DisplayName + " / "
+                         + (described.Release ?? "no release") + ", expected " + item.Name + " / " + (item.Release ?? "no release"));
+        }
+
+        return failures.Count == 0
+            ? (true, cases.Length + " cases, including Windows 11 named from build 22631 while ProductName says Windows 10")
+            : (false, string.Join("; ", failures));
     }
 
     private sealed class SkipException : Exception

@@ -1,4 +1,5 @@
 using GameLagDoctor.Models;
+using GameLagDoctor.Infrastructure;
 
 namespace GameLagDoctor.Services;
 
@@ -18,7 +19,7 @@ public static class BottleneckAnalyzer
 
     public static BottleneckAssessment Assess(FrameStats frames, double? gpuPercent, double? gameCpuPercent, double? busiestThreadPercent, double machineCpuPercent, bool hasFreshData)
     {
-        var cores = Math.Max(1, Environment.ProcessorCount);
+        var cores = Math.Max(1, ProcessorTopology.ActiveLogicalProcessors);
         var coresUsed = gameCpuPercent is double game ? game * cores / 100.0 : 0;
 
         // Without a live frame rate there is nothing to be limited by, so no verdict is offered.

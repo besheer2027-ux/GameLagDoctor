@@ -1,4 +1,5 @@
 using System.Text;
+using GameLagDoctor.Infrastructure;
 
 namespace GameLagDoctor.Core;
 
@@ -9,6 +10,21 @@ namespace GameLagDoctor.Core;
 /// </summary>
 public sealed class AppLog
 {
+    /// <summary>
+    /// The operating system as the kernel reports it, read once. It is in the crash report because a
+    /// report that says "Windows 10" on a Windows 11 machine is the first thing a reader stops
+    /// trusting, and it is the first thing this app got wrong.
+    /// </summary>
+    private static readonly Lazy<string> WindowsLine = new(() =>
+    {
+        try
+        {
+            var info = WindowsVersionInfo.Read(new RegistryStore());
+            return info.LogLine + " | this process reports " + Environment.OSVersion.VersionString;
+        }
+        catch { return Environment.OSVersion.VersionString; }
+    });
+
     private readonly object gate = new();
     private readonly string folder;
     private const int FilesToKeep = 7;
@@ -68,7 +84,7 @@ public sealed class AppLog
                 .AppendLine("When: " + DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss zzz"))
                 .AppendLine("Source: " + source)
                 .AppendLine("Version: " + (typeof(AppLog).Assembly.GetName().Version?.ToString() ?? "unknown"))
-                .AppendLine("Windows: " + Environment.OSVersion.VersionString)
+                .AppendLine("Windows: " + WindowsLine.Value)
                 .AppendLine("64-bit process: " + Environment.Is64BitProcess)
                 .AppendLine("Framework: " + System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription)
                 .AppendLine()

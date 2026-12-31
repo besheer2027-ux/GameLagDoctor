@@ -314,6 +314,7 @@
   "Arch32Bit": "32 بت",
   "DeviceReportTitle": "معلومات الكمبيوتر",
   "DeviceReportOs": "نظام التشغيل: {0} {1} (Build {2})",
+  "DeviceReportOsNoRelease": "نظام التشغيل: {0} (Build {1})",
   "DeviceReportMachine": "الشركة/طراز الكمبيوتر: {0} {1}",
   "DeviceReportBoard": "اللوحة الأم: {0} {1}",
   "DeviceReportBios": "BIOS: {0} {1}",

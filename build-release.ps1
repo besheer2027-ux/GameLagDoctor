@@ -15,8 +15,11 @@ New-Item -ItemType Directory -Force -Path $bundle | Out-Null
 
 foreach ($rid in @('win-x64', 'win-x86')) {
     $publish = Join-Path $work "publish-$rid"
+    # A warning in a release build is a defect nobody read. The build is asked to fail on one, so
+    # "0 warnings" is a property of the build rather than something someone checks by eye.
     dotnet publish $project -c Release -r $rid --self-contained true `
         -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+        -p:TreatWarningsAsErrors=true `
         -o $publish
     if ($LASTEXITCODE -ne 0) { throw "Publish failed for $rid (exit $LASTEXITCODE)." }
 
@@ -41,6 +44,24 @@ foreach ($rid in @('win-x64', 'win-x86')) {
     }
 
     Copy-Item -Path (Join-Path $publish '*') -Destination $architectureFolder -Recurse -Force
+}
+
+# What the build says about this machine, which is the one thing a compiler cannot check: the device
+# report is assembled from WMI, the registry and the kernel. The build fails when the report cannot be
+# produced or does not name the operating system at all. It runs only when this shell is already
+# elevated, because the executable asks for administrator and an unelevated launch would stop at a
+# permission prompt nobody is watching.
+$principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    $probe = Join-Path $work 'publish-win-x64\GameLagDoctor.exe'
+    $report = & $probe --machine-report 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "The build could not read this machine (exit $LASTEXITCODE):`n$report" }
+    $osLine = @($report | Select-String -Pattern 'Operating system' | Select-Object -First 1)
+    if ($osLine.Count -eq 0) { throw "The device report printed no operating-system line:`n$report" }
+    Write-Host "Device report on this machine: $($osLine[0].Line)"
+}
+else {
+    Write-Host 'Skipping the device-report check: this shell is not elevated.'
 }
 
 Copy-Item -LiteralPath (Join-Path $root 'Install-GameLagDoctor.cmd'), (Join-Path $root 'CreateShortcut.vbs'), (Join-Path $root 'README.md') -Destination $bundle -Force

@@ -314,6 +314,7 @@
   "Arch32Bit": "32-bit",
   "DeviceReportTitle": "Device information",
   "DeviceReportOs": "Operating system: {0} {1} (Build {2})",
+  "DeviceReportOsNoRelease": "Operating system: {0} (Build {1})",
   "DeviceReportMachine": "System manufacturer/model: {0} {1}",
   "DeviceReportBoard": "Motherboard: {0} {1}",
   "DeviceReportBios": "BIOS: {0} {1}",

@@ -62,7 +62,7 @@ public sealed class UpdateService
     /// does not use it, because two different builds can carry the same number.
     /// </summary>
     public static Version CurrentVersion =>
-        Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(1, 9, 2);
+        Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(1, 9, 3);
 
     /// <summary>
     /// Reads the newest published upload and compares it with this build's own stamp. Nothing is

@@ -11,7 +11,11 @@ public static class DeviceReportFormatter
         var sb = new StringBuilder();
         sb.AppendLine(S.DeviceReportTitle);
         sb.AppendLine(S.ReportTableHeader);
-        sb.AppendLine(Loc.Format(S.DeviceReportOs, report.WindowsName, report.WindowsVersion ?? S.ReportNotAvailable, report.WindowsBuild ?? S.ReportNotAvailable));
+        // The release name is only printed when Windows records one; the build number is always there.
+        var build = report.WindowsBuild ?? S.ReportNotAvailable;
+        sb.AppendLine(string.IsNullOrEmpty(report.WindowsRelease)
+            ? Loc.Format(S.DeviceReportOsNoRelease, report.WindowsName, build)
+            : Loc.Format(S.DeviceReportOs, report.WindowsName, report.WindowsRelease, build));
 
         if (report.Machine is { } machine)
             sb.AppendLine(Loc.Format(S.DeviceReportMachine, machine.Manufacturer ?? S.ReportNotAvailable, machine.Model ?? string.Empty));
@@ -22,7 +26,8 @@ public static class DeviceReportFormatter
 
         sb.AppendLine(Loc.Format(S.DeviceReportArchitecture, Architecture(report.Is64BitProcess), Architecture(report.Is64BitOperatingSystem)));
         sb.AppendLine(Loc.Format(S.DeviceReportCpu, report.CpuName));
-        sb.AppendLine(Loc.Format(S.DeviceReportCores, report.Processor?.Cores ?? S.ReportNotAvailable, report.LogicalProcessors));
+        object cores = report.Processor is { Cores: int physical } ? physical : S.ReportNotAvailable;
+        sb.AppendLine(Loc.Format(S.DeviceReportCores, cores, report.LogicalProcessors));
         if (report.Processor is { } processor)
             sb.AppendLine(Loc.Format(S.DeviceReportClocks,
                 processor.CurrentMhz ?? S.ReportNotAvailable,

@@ -11,7 +11,7 @@
     <RootNamespace>GameLagDoctor</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.9.2</Version>
+    <Version>1.9.3</Version>
     <Company>bisho_cs</Company>
     <Product>GameLagDoctor</Product>
     <Description>Windows diagnostics and game performance utility</Description>
@@ -28,7 +28,7 @@
     compiled into the assembly as metadata. The update check compares the newest upload on the
     release page against this moment instead of against a version number: a corrected file can be
     uploaded over the same version, and a version comparison then tells someone running the old
-    file that he is current. Two builds of 1.9.2 are told apart by when they were made.
+    file that he is current. Two builds of 1.9.3 are told apart by when they were made.
     A build made outside a git checkout still compiles and still checks updates; only the commit
     it prints says "unknown".
   -->

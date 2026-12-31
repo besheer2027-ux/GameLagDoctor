@@ -507,7 +507,7 @@ public sealed class FrameCaptureService : IDisposable
                 var usedMs = (total - gameCpuLast).TotalMilliseconds;
                 if (elapsedMs > 0 && usedMs >= 0)
                 {
-                    var cores = Math.Max(1, Environment.ProcessorCount);
+                    var cores = Math.Max(1, ProcessorTopology.ActiveLogicalProcessors);
                     gameCpuPercent = Math.Clamp(100.0 * usedMs / elapsedMs / cores, 0, 100);
                 }
             }

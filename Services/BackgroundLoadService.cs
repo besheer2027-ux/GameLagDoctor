@@ -76,7 +76,7 @@ public sealed class BackgroundLoadService
         var now = DateTime.UtcNow;
         double elapsedMs;
         lock (previous) elapsedMs = previousAt == DateTime.MinValue ? 0 : (now - previousAt).TotalMilliseconds;
-        var cores = Math.Max(1, Environment.ProcessorCount);
+        var cores = Math.Max(1, ProcessorTopology.ActiveLogicalProcessors);
 
         var serviceByPid = new Dictionary<int, string>();
         try

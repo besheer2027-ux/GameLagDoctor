@@ -2,5 +2,17 @@
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
   <assemblyIdentity version="1.0.0.0" name="GameLagDoctor.app" />
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="requireAdministrator" uiAccess="false" /></requestedPrivileges></security></trustInfo>
-  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1"><application><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}" /></application></compatibility>
+  <!--
+    The versions of Windows this executable declares it supports.
+
+    Windows 11 has no GUID of its own: it shares Windows 10's, so this one entry covers both, and it is
+    what stops the compatibility shim answering 6.2 to every version API inside this process. Without
+    it, Environment.OSVersion says "Microsoft Windows NT 6.2.9200.0" on any Windows, and anything
+    derived from it is wrong. The build number itself is read through RtlGetVersion
+    (Infrastructure/WindowsVersion.cs), which the shim never touches; this entry is what makes the rest
+    of the process agree with it, and the self-test fails when the two disagree.
+  -->
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1"><application>
+    <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}" />
+  </application></compatibility>
 </assembly>

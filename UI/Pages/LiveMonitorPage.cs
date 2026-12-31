@@ -327,7 +327,7 @@ public sealed partial class MainForm
         SetText(bottleneckContext, snapshot.IsCapturing
             ? Loc.Format(S.BottleneckContext, assessment.MachineCpuPercent, CpuText(assessment),
                 assessment.BusiestThreadPercent is double thread ? Loc.Format(S.BusiestThreadText, thread) : S.CpuNotMeasured,
-                Environment.ProcessorCount)
+                ProcessorTopology.ActiveLogicalProcessors)
             : string.Empty);
         if (gpuNoteLabel is { IsDisposed: false } && gpuNoteLabel.Visible != (snapshot.GpuPercent is null))
             gpuNoteLabel.Visible = snapshot.GpuPercent is null;

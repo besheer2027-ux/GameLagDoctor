@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using GameLagDoctor.Infrastructure;
 using GameLagDoctor.Core;
 using GameLagDoctor.Services;
 
@@ -27,7 +28,7 @@ public sealed partial class MainForm
         cards.Controls.Add(Metric(S.Memory, ramNumber, S.RAMCurrentlyInUse, NavGlyph.Memory), 1, 0);
         cards.Controls.Add(Metric(S.System,
             new Label { Text = Environment.Is64BitOperatingSystem ? S.Architecture64 : S.Architecture32, Font = new Font("Segoe UI", 32, FontStyle.Bold), ForeColor = accent, AutoSize = true },
-            $"{Environment.ProcessorCount} {S.LogicalProcessors}", NavGlyph.System), 2, 0);
+            $"{ProcessorTopology.ActiveLogicalProcessors} {S.LogicalProcessors}", NavGlyph.System), 2, 0);
         body.Controls.Add(cards);
 
         var overview = Card(S.YourDeviceAtAGlance);

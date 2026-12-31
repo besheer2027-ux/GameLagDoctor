@@ -16,7 +16,10 @@
   #define Payload "..\artifacts\publish-win-x64"
 #endif
 #ifndef AppVersion
-  #define AppVersion "1.9.1"
+  ; Read from the build being packaged rather than written here by hand. It was a hand-written number
+  ; once, and it stayed at 1.9.1 while the app inside it was newer, so the setup program was labelled
+  ; with a version it did not contain.
+  #define AppVersion GetVersionNumbersString(Payload + "\GameLagDoctor.exe")
 #endif
 
 [Setup]

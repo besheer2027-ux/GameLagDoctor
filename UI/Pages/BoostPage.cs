@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using GameLagDoctor.Infrastructure;
 using GameLagDoctor.Core;
 using GameLagDoctor.Core.Formatting;
 using GameLagDoctor.Models;
@@ -44,7 +45,7 @@ public sealed partial class MainForm
         AddParagraph(cores, S.WindowsRunsAllCoresOnIts);
         var corePicker = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300, Font = new Font("Segoe UI", 11), Margin = new Padding(0, 8, 12, 8) };
         corePicker.Items.Add(S.AllCoresWindowsDefault);
-        for (var core = 2; core < Environment.ProcessorCount; core++) corePicker.Items.Add(Loc.Format(S.Cores, core));
+        for (var core = 2; core < ProcessorTopology.ActiveLogicalProcessors; core++) corePicker.Items.Add(Loc.Format(S.Cores, core));
         corePicker.SelectedIndex = 0;
         var coreState = new Label { AutoSize = true, ForeColor = SecondaryText, Font = new Font("Segoe UI", 10), Margin = new Padding(0, 6, 0, 6) };
         var coreRow = ButtonRow();
@@ -61,8 +62,8 @@ public sealed partial class MainForm
                 int? wanted = corePicker.SelectedIndex <= 0 ? null : corePicker.SelectedIndex + 1;
                 await Task.Run(() => services.Performance.SetCoreLimit(wanted));
                 coreState.Text = wanted is int selected
-                    ? Loc.Format(S.WindowsWillUseOfCoresAfter, selected, Environment.ProcessorCount)
-                    : Loc.Format(S.WindowsWillGoBackToAll, Environment.ProcessorCount);
+                    ? Loc.Format(S.WindowsWillUseOfCoresAfter, selected, ProcessorTopology.ActiveLogicalProcessors)
+                    : Loc.Format(S.WindowsWillGoBackToAll, ProcessorTopology.ActiveLogicalProcessors);
                 MessageBox.Show(S.SavedRestartWindowsForTheChange, "GameLagDoctor", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex) { Error(S.CouldNotChangeTheCoreSetting + ex.Message); }
@@ -87,8 +88,8 @@ public sealed partial class MainForm
                 {
                     if (coreState.IsDisposed || corePicker.IsDisposed) return;
                     coreState.Text = limit is int limited
-                        ? Loc.Format(S.WindowsIsCurrentlyLimitedToOf, limited, Environment.ProcessorCount)
-                        : Loc.Format(S.WindowsIsUsingAllCoresRight, Environment.ProcessorCount);
+                        ? Loc.Format(S.WindowsIsCurrentlyLimitedToOf, limited, ProcessorTopology.ActiveLogicalProcessors)
+                        : Loc.Format(S.WindowsIsUsingAllCoresRight, ProcessorTopology.ActiveLogicalProcessors);
                     if (limit is int preset)
                     {
                         var index = preset - 1;

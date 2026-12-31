@@ -322,6 +322,7 @@ public static class S
     public static string Arch32Bit => Loc.T("Arch32Bit");
     public static string DeviceReportTitle => Loc.T("DeviceReportTitle");
     public static string DeviceReportOs => Loc.T("DeviceReportOs");
+    public static string DeviceReportOsNoRelease => Loc.T("DeviceReportOsNoRelease");
     public static string DeviceReportMachine => Loc.T("DeviceReportMachine");
     public static string DeviceReportBoard => Loc.T("DeviceReportBoard");
     public static string DeviceReportBios => Loc.T("DeviceReportBios");

@@ -154,4 +154,42 @@ public static class NativeMethods
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern bool EnumDisplaySettingsEx(string deviceName, int modeNumber, ref DevMode devMode, int flags);
+
+    // ---- the operating system, as the kernel reports it ----
+
+    /// <summary>
+    /// RTL_OSVERSIONINFOEXW. RtlGetVersion fills this in without the compatibility shim, so it is the
+    /// only call that says which Windows this really is: GetVersionEx and Environment.OSVersion
+    /// answer 6.2 unless the executable's manifest declares the Windows versions it supports.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct OsVersionInfoEx
+    {
+        public int Size;
+        public int Major;
+        public int Minor;
+        public int Build;
+        public int PlatformId;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string ServicePack;
+        public ushort SuiteMask;
+        public byte ProductType;
+        public byte Reserved;
+    }
+
+    /// <summary>1 on a workstation; 2 on a domain controller and 3 on a server, which are named differently.</summary>
+    public const byte WorkstationProductType = 1;
+
+    [DllImport("ntdll.dll", CharSet = CharSet.Unicode)]
+    public static extern int RtlGetVersion(ref OsVersionInfoEx version);
+
+    // ---- processors ----
+
+    /// <summary>Pass as the group number to count every group, not just this process's.</summary>
+    public const ushort AllProcessorGroups = 0xFFFF;
+
+    [DllImport("kernel32.dll")]
+    public static extern uint GetActiveProcessorCount(ushort groupNumber);
+
+    [DllImport("kernel32.dll")]
+    public static extern ushort GetActiveProcessorGroupCount();
 }

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using GameLagDoctor.Infrastructure;
 using GameLagDoctor.Models;
 
 namespace GameLagDoctor.Services;
@@ -77,7 +78,7 @@ public sealed class ProcessActivityService : IDisposable
             double elapsedMs;
             lock (gate) elapsedMs = previousSampleAt == DateTime.MinValue ? 0 : (now - previousSampleAt).TotalMilliseconds;
 
-            var cores = Math.Max(1, Environment.ProcessorCount);
+            var cores = Math.Max(1, ProcessorTopology.ActiveLogicalProcessors);
             var seen = new Dictionary<int, TimeSpan>();
             var cpu = new List<LiveProcessSample>();
             var memory = new List<LiveProcessSample>();

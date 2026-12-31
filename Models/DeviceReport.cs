@@ -3,8 +3,13 @@ namespace GameLagDoctor.Models;
 /// <summary>Everything the device report shows, read once and rendered from here.</summary>
 public sealed class DeviceReport
 {
+    /// <summary>"Windows 11 Pro": the family from the build number, the edition from the registry.</summary>
     public string WindowsName { get; init; } = "Windows";
-    public string? WindowsVersion { get; init; }
+
+    /// <summary>"23H2", "24H2". Null when Windows records no release name for this build.</summary>
+    public string? WindowsRelease { get; init; }
+
+    /// <summary>"22631.4317": the build number and the revision of the last update on it.</summary>
     public string? WindowsBuild { get; init; }
 
     /// <summary>Null when WMI returned no row for that class, which is what hides the line.</summary>
@@ -39,7 +44,7 @@ public sealed record BoardInfo(string? Manufacturer, string? Product);
 
 public sealed record BiosInfo(string? Vendor, string? Version);
 
-public sealed record ProcessorInfo(string? Cores, string? CurrentMhz, string? MaxMhz, string? L2Kb, string? L3Kb);
+public sealed record ProcessorInfo(int? Cores, string? CurrentMhz, string? MaxMhz, string? L2Kb, string? L3Kb);
 
 public sealed record MemoryModuleInfo(double CapacityGb, string? Manufacturer, string? ConfiguredSpeed, string? RatedSpeed);
 

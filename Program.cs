@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using GameLagDoctor.Core;
+using GameLagDoctor.Core.Formatting;
 using GameLagDoctor.Core.SelfTest;
 using GameLagDoctor.Infrastructure;
 using GameLagDoctor.Services;
@@ -37,7 +38,12 @@ internal static class Program
             Environment.SetEnvironmentVariable("GLD_DATA_DIR", restoreJournal);
 
         AppLog.Current.Trim();
-        AppLog.Current.Info($"start, version {typeof(AppLog).Assembly.GetName().Version}, {Environment.OSVersion.VersionString}, 64-bit process: {Environment.Is64BitProcess}");
+        // The truthful operating system, from the first line of the log. Environment.OSVersion is kept
+        // beside it only so a process the compatibility shim is lying to is visible here.
+        var windows = WindowsVersionInfo.Read(new RegistryStore());
+        AppLog.Current.Info($"start, version {typeof(AppLog).Assembly.GetName().Version}, {windows.LogLine}, 64-bit process: {Environment.Is64BitProcess}");
+        if (windows.ProcessSeesOlderBuild)
+            AppLog.Current.Warn($"this process is told {Environment.OSVersion.VersionString} while the kernel reports {windows.LogLine}; the manifest's supportedOS entry is not in effect");
         // A headless run never opens a dialog. The self-test runs from a console, and --restore-all
         // is started hidden by the uninstaller and waited on with no time limit: a dialog nobody can
         // see or close would hang the uninstall instead of failing. Those runs get the failure on the
@@ -45,7 +51,8 @@ internal static class Program
         var headless = selfTest
             || restoreJournal is { Length: > 0 }
             || args.Any(argument => argument.Equals("--restore-all", StringComparison.OrdinalIgnoreCase))
-            || args.Any(argument => argument.Equals("--check-updates", StringComparison.OrdinalIgnoreCase));
+            || args.Any(argument => argument.Equals("--check-updates", StringComparison.OrdinalIgnoreCase))
+            || args.Any(argument => argument.Equals("--machine-report", StringComparison.OrdinalIgnoreCase));
         if (headless)
         {
             AppLog.Current.InstallUnhandledHandlers((report, error) =>
@@ -85,6 +92,17 @@ internal static class Program
                 UpdateState.UpToDate => 0,
                 _ => 2
             };
+            return;
+        }
+
+        // Prints the device report the window would show, and exits. It exists so what the app says
+        // about a machine can be read without opening a window: on a real Windows build runner, and by
+        // anyone who wants to check the report on their own PC.
+        if (args.Any(argument => argument.Equals("--machine-report", StringComparison.OrdinalIgnoreCase)))
+        {
+            UseParentConsole();
+            Console.WriteLine(DeviceReportFormatter.Render(services.Hardware.ReadDeviceReport()));
+            Environment.ExitCode = 0;
             return;
         }
 
