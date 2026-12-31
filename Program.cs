@@ -58,6 +58,9 @@ internal static class Program
             AppLog.Current.InstallUnhandledHandlers((report, error) =>
             {
                 try { Console.Error.WriteLine("FAILED: " + error.Message + " (report: " + report + ")"); } catch { }
+                // A headless run that dies must not leave 0 behind: the uninstaller and the build
+                // runner both read this exit code to decide whether the work actually happened.
+                Environment.ExitCode = 1;
             });
         }
         else
@@ -98,10 +101,30 @@ internal static class Program
         // Prints the device report the window would show, and exits. It exists so what the app says
         // about a machine can be read without opening a window: on a real Windows build runner, and by
         // anyone who wants to check the report on their own PC.
+        //
+        // Given a path it writes the report there as well. A window-less executable has no console of
+        // its own, and the console it borrows is not always the one the caller is reading - a build
+        // runner that captured the process's output got nothing - so the file is the answer the caller
+        // can depend on.
         if (args.Any(argument => argument.Equals("--machine-report", StringComparison.OrdinalIgnoreCase)))
         {
+            var report = DeviceReportFormatter.Render(services.Hardware.ReadDeviceReport());
+            var target = ArgumentValue(args, "--machine-report");
+            if (target is { Length: > 0 })
+            {
+                try
+                {
+                    File.WriteAllText(target, report);
+                }
+                catch (Exception error)
+                {
+                    AppLog.Current.Error("the machine report could not be written to " + target, error);
+                    Environment.ExitCode = 1;
+                    return;
+                }
+            }
             UseParentConsole();
-            Console.WriteLine(DeviceReportFormatter.Render(services.Hardware.ReadDeviceReport()));
+            Console.WriteLine(report);
             Environment.ExitCode = 0;
             return;
         }

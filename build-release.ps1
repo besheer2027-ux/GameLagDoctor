@@ -54,11 +54,16 @@ foreach ($rid in @('win-x64', 'win-x86')) {
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     $probe = Join-Path $work 'publish-win-x64\GameLagDoctor.exe'
-    $report = & $probe --machine-report 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "The build could not read this machine (exit $LASTEXITCODE):`n$report" }
-    $osLine = @($report | Select-String -Pattern 'Operating system' | Select-Object -First 1)
-    if ($osLine.Count -eq 0) { throw "The device report printed no operating-system line:`n$report" }
-    Write-Host "Device report on this machine: $($osLine[0].Line)"
+    $reportFile = Join-Path $work 'device-report.txt'
+    # Written to a file rather than read from the console: the app is a window-less executable, and the
+    # console it borrows on a build runner is not the one the step is reading.
+    & $probe --machine-report $reportFile | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "The build could not read this machine (exit $LASTEXITCODE)." }
+    if (-not (Test-Path -LiteralPath $reportFile)) { throw 'The build wrote no device report.' }
+    $report = Get-Content -LiteralPath $reportFile -Raw
+    $osLine = @($report -split "`r?`n" | Where-Object { $_ -match 'Operating system' } | Select-Object -First 1)
+    if ($osLine.Count -eq 0) { throw "The device report has no operating-system line:`n$report" }
+    Write-Host "Device report on this machine: $($osLine[0].Trim())"
 }
 else {
     Write-Host 'Skipping the device-report check: this shell is not elevated.'
