@@ -85,6 +85,15 @@ const Entry kStrings[] = {
                        L"وضع الاختبار الذاتي: الإطارات اللي في الصفحة دي من البرنامج نفسه، مش من لعبة." },
     /* TargetLabel */ { L"Target", L"الهدف" },
 
+    /* DeviceProcessor */ { L"Processor", L"المعالج" },
+    /* DeviceGraphics */ { L"Graphics", L"كرت الشاشة" },
+    /* DeviceMemory */ { L"Memory", L"الرام" },
+    /* DeviceSystem */ { L"Windows", L"ويندوز" },
+    /* DeviceMachine */ { L"Device name", L"اسم الجهاز" },
+    /* DeviceArchitecture */ { L"Architecture", L"المعمارية" },
+    /* DeviceCores */ { L"Cores and threads", L"الأنوية والمسارات" },
+    /* DeviceWaiting */ { L"Reading the device details…", L"بيقرا بيانات الجهاز…" },
+
     /* NotBuiltTitle */ { L"Not ported yet", L"لسه ما اتنقلش" },
     /* NotBuiltBody */ { L"This page exists in the native build so the app is walkable, but its tools are still the C# build's job. Nothing here pretends to work.",
                          L"الصفحة دي موجودة في نسخة C++ عشان البرنامج يبقى كامل، بس أدواتها لسه في نسخة C#. مفيش حاجة هنا بتدّعي إنها شغالة." },

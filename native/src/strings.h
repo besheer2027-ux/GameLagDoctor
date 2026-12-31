@@ -74,6 +74,15 @@ enum class Str {
     DemoNotice,
     TargetLabel,
 
+    DeviceProcessor,
+    DeviceGraphics,
+    DeviceMemory,
+    DeviceSystem,
+    DeviceMachine,
+    DeviceArchitecture,
+    DeviceCores,
+    DeviceWaiting,
+
     NotBuiltTitle,
     NotBuiltBody,
     PlannedFeatures,

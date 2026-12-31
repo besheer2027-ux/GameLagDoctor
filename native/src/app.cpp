@@ -95,6 +95,7 @@ int App::Run(HINSTANCE hInstance, bool demoMode) {
         refreshKnown = refreshHz > 0;
     });
     RequestSystemSample();
+    RequestDeviceSample();
 
     SetTimer(window, 1, 33, nullptr);
 
@@ -119,6 +120,20 @@ int App::Run(HINSTANCE hInstance, bool demoMode) {
 SystemSample App::System() const {
     std::lock_guard<std::mutex> guard(systemLock);
     return system;
+}
+
+DeviceInfo App::Device() const {
+    std::lock_guard<std::mutex> guard(deviceLock);
+    return device;
+}
+
+void App::RequestDeviceSample() {
+    worker.Post([this] {
+        DeviceInfo read;
+        SampleDevice(read);
+        std::lock_guard<std::mutex> guard(deviceLock);
+        device = read;
+    });
 }
 
 void App::RequestSystemSample() {
@@ -186,7 +201,10 @@ void App::ToggleCapture() {
 void App::OnClick(const std::string& id) {
     if (id.empty()) return;
     if (id == "nav.home") SetPage(0);
-    else if (id == "nav.device") SetPage(1);
+    else if (id == "nav.device") {
+        SetPage(1);
+        RequestDeviceSample();
+    }
     else if (id == "nav.diagnostics") SetPage(2);
     else if (id == "nav.live") SetPage(3);
     else if (id == "nav.boost") SetPage(4);

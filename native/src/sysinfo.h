@@ -10,6 +10,18 @@ struct SystemSample {
     bool valid = false;
 };
 
+struct DeviceInfo {
+    std::wstring cpu;
+    std::wstring gpu;
+    std::wstring os;
+    std::wstring machine;
+    std::wstring architecture;
+    int cores = 0;
+    int threads = 0;
+    double memoryGb = 0;
+    bool valid = false;
+};
+
 struct RunningApp {
     std::wstring name;
     std::wstring title;
@@ -19,6 +31,7 @@ struct RunningApp {
 // Everything here blocks. It is called from the worker thread only, never from the window.
 void SampleSystem(SystemSample& sample);
 double ReadDisplayRefreshHz();
+void SampleDevice(DeviceInfo& device);
 
 // One pass over the window list, then one process-name query per window that survives the
 // filter. The C# build asked Windows for MainWindowHandle once per process, which walks the

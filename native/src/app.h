@@ -19,6 +19,7 @@ public:
     Ui& Surface() { return ui; }
     LiveSnapshot Snapshot() const { return frames.Snapshot(); }
     SystemSample System() const;
+    DeviceInfo Device() const;
     const std::mutex& SystemLock() const { return systemLock; }
     double RefreshHz() const { return refreshHz.load(); }
     bool RefreshKnown() const { return refreshKnown.load(); }
@@ -38,6 +39,7 @@ private:
     void Draw();
     void OnClick(const std::string& id);
     void RequestSystemSample();
+    void RequestDeviceSample();
     void ApplyLanguage();
     void SaveGeometry();
     float DpiScale() const;
@@ -52,6 +54,8 @@ private:
     Worker worker;
     SystemSample system;
     mutable std::mutex systemLock;
+    DeviceInfo device;
+    mutable std::mutex deviceLock;
     int page = 0;
     bool demo = false;
     std::atomic<bool> presentMonFound{ false };

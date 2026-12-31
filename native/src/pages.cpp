@@ -119,6 +119,47 @@ void DrawPage(Ui& ui, App& app, Rect content) {
         }
         break;
     }
+    case 1: { // device details, read on the worker thread
+        const Theme& theme = app.CurrentTheme();
+        DeviceInfo device = app.Device();
+        Rect card{ content.x, content.y, content.w, content.h };
+        ui.Card(card);
+        Rect inner = card.Inset(24.0f);
+        ui.Text(Rect{ inner.x, inner.y, inner.w, 24.0f }, T(Str::NavDevice), 16.0f, theme.text, 600,
+                TextAlign::Leading);
+
+        struct Row {
+            Str label;
+            std::wstring value;
+        };
+        std::vector<Row> rows;
+        rows.push_back(Row{ Str::DeviceProcessor, device.cpu });
+        rows.push_back(Row{ Str::DeviceCores, device.cores > 0
+                                                ? FormatInt(device.cores) + L" / " + FormatInt(device.threads)
+                                                : std::wstring() });
+        rows.push_back(Row{ Str::DeviceGraphics, device.gpu });
+        rows.push_back(Row{ Str::DeviceMemory, device.memoryGb > 0
+                                                  ? FormatNumber(device.memoryGb, 1) + L" GB"
+                                                  : std::wstring() });
+        rows.push_back(Row{ Str::DeviceSystem, device.os });
+        rows.push_back(Row{ Str::DeviceMachine, device.machine });
+        rows.push_back(Row{ Str::DeviceArchitecture, device.architecture });
+
+        float rowY = inner.y + 44.0f;
+        float rowHeight = 44.0f;
+        for (const auto& row : rows) {
+            ui.Text(Rect{ inner.x, rowY, inner.w * 0.28f, rowHeight }, T(row.label), 13.0f, theme.muted, 500,
+                    TextAlign::Leading);
+            std::wstring value = row.value.empty() ? T(Str::DeviceWaiting) : row.value;
+            ui.Text(Rect{ inner.x + inner.w * 0.30f, rowY, inner.w * 0.70f, rowHeight }, value, 14.0f,
+                    row.value.empty() ? theme.muted : theme.text, 500, TextAlign::Leading, false, true);
+            rowY += rowHeight;
+            if (rowY < inner.y + inner.h - rowHeight) {
+                ui.Line(inner.x, rowY - 8.0f, inner.x + inner.w, rowY - 8.0f, theme.border, 1.0f);
+            }
+        }
+        break;
+    }
     case 3: { // live monitor
         const Theme& theme = app.CurrentTheme();
         LiveSnapshot snapshot = app.Snapshot();
