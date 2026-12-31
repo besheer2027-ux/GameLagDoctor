@@ -47,4 +47,8 @@ inline D2D1_COLOR_F Rgb(unsigned r, unsigned g, unsigned b, float a = 1.0f) {
 }
 
 std::wstring FormatNumber(double value, int decimals);
+
+// Wraps a left-to-right value (a number with a unit, a version) in an isolate so it does not
+// reorder when it sits inside an Arabic sentence.
+std::wstring LtrText(const std::wstring& value);
 std::wstring FormatInt(long long value);

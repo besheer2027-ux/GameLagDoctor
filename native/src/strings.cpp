@@ -113,6 +113,10 @@ void SetEnglish(bool english) { gEnglish = english; }
 
 bool IsEnglish() { return gEnglish; }
 
+std::wstring LtrText(const std::wstring& value) {
+    return std::wstring(L"\u2066") + value + L"\u2069";
+}
+
 std::wstring FormatNumber(double value, int decimals) {
     wchar_t buffer[64];
     if (decimals <= 0) {

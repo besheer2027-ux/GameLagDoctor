@@ -47,7 +47,7 @@ public:
     void DashedLine(float x1, float y1, float x2, float y2, D2D1_COLOR_F color, float width);
     void Polyline(const std::vector<D2D1_POINT_2F>& points, D2D1_COLOR_F color, float width);
     void Text(Rect r, const std::wstring& value, float size, D2D1_COLOR_F color, int weight,
-              TextAlign align, bool wrap = false);
+              TextAlign align, bool wrap = false, bool forceLeftToRight = false);
     void Icon(Rect r, int kind, D2D1_COLOR_F color);
     void GradientBadge(Rect r, float radius, D2D1_COLOR_F from, D2D1_COLOR_F to);
 

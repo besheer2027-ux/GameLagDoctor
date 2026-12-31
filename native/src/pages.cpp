@@ -66,7 +66,7 @@ void DrawPage(Ui& ui, App& app, Rect content) {
         StatCard processes;
         processes.label = Str::HomeProcesses;
         processes.value = sample.valid ? FormatInt(sample.processCount) : L"—";
-        processes.note = sample.valid ? T(Str::HomeQuickTitle) : L"";
+        processes.note = L"";
         StatCardDraw(ui, Rect{ content.x + (cardWidth + gap) * 2, content.y, cardWidth, cardHeight }, processes);
 
         float y = content.y + cardHeight + gap;
@@ -156,7 +156,7 @@ void DrawPage(Ui& ui, App& app, Rect content) {
 
             std::wstring status;
             if (snapshot.frameCount > 0) {
-                status = std::wstring(T(Str::FramesCaptured)) + L": " + FormatInt(snapshot.frameCount);
+                status = std::wstring(T(Str::FramesCaptured)) + L": " + LtrText(FormatInt(snapshot.frameCount));
                 if (!snapshot.application.empty()) {
                     status += L"  ·  " + std::wstring(T(Str::TargetLabel)) + L": " + snapshot.application;
                 }
@@ -192,7 +192,7 @@ void DrawPage(Ui& ui, App& app, Rect content) {
                     TextAlign::Leading);
             D2D1_COLOR_F valueColor = i == 0 ? theme.accent : theme.text;
             ui.Text(Rect{ inner.x, inner.y + 24.0f, inner.w, 40.0f }, metrics[i].value, 26.0f, valueColor, 700,
-                    TextAlign::Leading);
+                    TextAlign::Leading, false, true);
         }
 
         Rect chart{ content.x, metricY + metricHeight + gap, content.w,

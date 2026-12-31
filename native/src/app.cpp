@@ -238,10 +238,12 @@ void App::Draw() {
     ui.GradientBadge(badge, 12.0f, Rgb(63, 151, 255), Rgb(77, 100, 238));
     ui.Text(badge, L"G", 22.0f, Rgb(255, 255, 255), 700, TextAlign::Center);
 
-    Rect brandText = rtl ? Rect{ sidebar.x + 12, 18, sidebar.w - 72, 26 } : Rect{ sidebar.x + 70, 18, sidebar.w - 84, 26 };
-    ui.Text(brandText, GLD_APP_NAME, 16.0f, theme.text, 700, TextAlign::Leading);
-    Rect brandSub = rtl ? Rect{ sidebar.x + 12, 44, sidebar.w - 72, 20 } : Rect{ sidebar.x + 70, 44, sidebar.w - 84, 20 };
-    ui.Text(brandSub, T(Str::AppTagline), 11.5f, theme.muted, 400, TextAlign::Leading);
+    // The badge sits on the leading edge, so in Arabic it moves to the right and the text keeps
+    // clear of it instead of running underneath.
+    Rect brandText = rtl ? Rect{ sidebar.x + 14, 18, sidebar.w - 88, 26 } : Rect{ sidebar.x + 70, 18, sidebar.w - 84, 26 };
+    ui.Text(brandText, GLD_APP_NAME, 16.0f, theme.text, 700, rtl ? TextAlign::Trailing : TextAlign::Leading);
+    Rect brandSub = rtl ? Rect{ sidebar.x + 14, 44, sidebar.w - 88, 20 } : Rect{ sidebar.x + 70, 44, sidebar.w - 84, 20 };
+    ui.Text(brandSub, T(Str::AppTagline), 11.5f, theme.muted, 400, rtl ? TextAlign::Trailing : TextAlign::Leading);
 
     // Navigation
     float navTop = 92.0f;
@@ -253,8 +255,8 @@ void App::Draw() {
 
     // Sidebar footer
     Rect footer{ sidebar.x + 18, height - 46, sidebar.w - 36, 20 };
-    ui.Text(footer, std::wstring(T(Str::NativeBuild)) + L"  ·  " + GLD_VERSION, 11.0f, theme.muted, 400,
-            TextAlign::Leading);
+    ui.Text(footer, std::wstring(T(Str::NativeBuild)) + L"  ·  " + LtrText(GLD_VERSION), 11.0f, theme.muted, 400,
+            TextAlign::Leading, false, true);
 
     // Header
     float contentX = rtl ? kContentPadding : static_cast<float>(kSidebarWidth) + kContentPadding;

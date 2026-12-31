@@ -157,29 +157,29 @@ bool Ui::BeginFrame(const Theme& theme, bool rightToLeft, float scale, float wid
 
     RECT client{};
     GetClientRect(hwnd, &client);
-    int width = client.right > 0 ? client.right : 1;
-    int height = client.bottom > 0 ? client.bottom : 1;
+    int bufferW = client.right > 0 ? client.right : 1;
+    int bufferH = client.bottom > 0 ? client.bottom : 1;
     if (!memoryDC) {
         HDC windowDC = GetDC(hwnd);
         memoryDC = CreateCompatibleDC(windowDC);
         ReleaseDC(hwnd, windowDC);
         if (!memoryDC) return false;
     }
-    if (width != bufferWidth || height != bufferHeight || !backBuffer) {
+    if (bufferW != bufferWidth || bufferH != bufferHeight || !backBuffer) {
         if (backBuffer) {
             SelectObject(memoryDC, previousBitmap);
             DeleteObject(backBuffer);
             backBuffer = nullptr;
         }
         HDC windowDC = GetDC(hwnd);
-        backBuffer = CreateCompatibleBitmap(windowDC, width, height);
+        backBuffer = CreateCompatibleBitmap(windowDC, bufferW, bufferH);
         ReleaseDC(hwnd, windowDC);
         if (!backBuffer) return false;
         previousBitmap = SelectObject(memoryDC, backBuffer);
-        bufferWidth = width;
-        bufferHeight = height;
+        bufferWidth = bufferW;
+        bufferHeight = bufferH;
     }
-    RECT bounds{ 0, 0, width, height };
+    RECT bounds{ 0, 0, static_cast<LONG>(bufferW), static_cast<LONG>(bufferH) };
     if (FAILED(softwareTarget->BindDC(memoryDC, &bounds))) return false;
     softwareTarget->SetTransform(D2D1::Matrix3x2F::Scale(dpiScale, dpiScale));
     softwareTarget->BeginDraw();
@@ -316,7 +316,7 @@ void Ui::Polyline(const std::vector<D2D1_POINT_2F>& points, D2D1_COLOR_F color, 
 }
 
 void Ui::Text(Rect r, const std::wstring& value, float size, D2D1_COLOR_F color, int weight, TextAlign align,
-              bool wrap) {
+              bool wrap, bool forceLeftToRight) {
     if (value.empty() || r.w <= 0) return;
     IDWriteTextFormat* format = Format(size, weight, align, wrap);
     ID2D1SolidColorBrush* brush = Brush(color);
@@ -326,7 +326,10 @@ void Ui::Text(Rect r, const std::wstring& value, float size, D2D1_COLOR_F color,
     if (FAILED(write->CreateTextLayout(value.c_str(), static_cast<UINT32>(value.size()), format, r.w, r.h, &layout))) {
         return;
     }
-    if (rtl) layout->SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
+    // A number with a unit, or a version, is a left-to-right run even inside an Arabic page.
+    // Forcing the direction on its own layout keeps "6.2 ms" from turning into "ms 6.2".
+    if (forceLeftToRight) layout->SetReadingDirection(DWRITE_READING_DIRECTION_LEFT_TO_RIGHT);
+    else if (rtl) layout->SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
     ActiveTarget()->DrawTextLayout(D2D1::Point2F(r.x, r.y), layout, brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     layout->Release();
 }
@@ -412,26 +415,10 @@ void Ui::Icon(Rect r, int kind, D2D1_COLOR_F color) {
                                                                    cy + s * 0.32f), 2, 2), brush, 1.6f);
         break;
     }
-    case 6: { // network: a dot with two signal arcs, built as one open path
-        ID2D1PathGeometry* geometry = nullptr;
-        if (FAILED(factory->CreatePathGeometry(&geometry))) break;
-        ID2D1GeometrySink* sink = nullptr;
-        if (FAILED(geometry->Open(&sink))) { geometry->Release(); break; }
-        sink->BeginFigure(D2D1::Point2F(cx - s * 0.20f, cy + s * 0.14f), D2D1_FIGURE_BEGIN_HOLLOW);
-        sink->AddArc(D2D1::ArcSegment(D2D1::Point2F(cx + s * 0.20f, cy + s * 0.14f),
-                                      D2D1::SizeF(s * 0.20f, s * 0.20f), 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE,
-                                      D2D1_ARC_SIZE_SMALL));
-        sink->EndFigure(D2D1_FIGURE_END_OPEN);
-        sink->BeginFigure(D2D1::Point2F(cx - s * 0.32f, cy - s * 0.06f), D2D1_FIGURE_BEGIN_HOLLOW);
-        sink->AddArc(D2D1::ArcSegment(D2D1::Point2F(cx + s * 0.32f, cy - s * 0.06f),
-                                      D2D1::SizeF(s * 0.32f, s * 0.32f), 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE,
-                                      D2D1_ARC_SIZE_SMALL));
-        sink->EndFigure(D2D1_FIGURE_END_OPEN);
-        sink->Close();
-        ActiveTarget()->DrawGeometry(geometry, brush, 1.6f);
-        sink->Release();
-        geometry->Release();
-        ActiveTarget()->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy + s * 0.26f), s * 0.07f, s * 0.07f), brush);
+    case 6: { // network: a globe, which reads at 18 pixels where signal arcs did not
+        ActiveTarget()->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), s * 0.34f, s * 0.34f), brush, 1.6f);
+        target->DrawLine(D2D1::Point2F(cx - s * 0.34f, cy), D2D1::Point2F(cx + s * 0.34f, cy), brush, 1.4f);
+        ActiveTarget()->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), s * 0.14f, s * 0.34f), brush, 1.4f);
         break;
     }
     case 7: { // assistant: sparkle
