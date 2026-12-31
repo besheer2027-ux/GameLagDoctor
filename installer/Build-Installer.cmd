@@ -13,7 +13,7 @@ rem Nothing is downloaded at install time: the payload is the self-contained
 rem build, so setup works on a machine with no .NET installed.
 rem
 rem Double-click this file. It stops and says what is missing instead of
-rem producing a broken setup. Arabic steps are in TEST-CHECKLIST.md, step 9.
+rem producing a broken setup. Arabic steps are in TEST-CHECKLIST.md, step 7.
 rem ---------------------------------------------------------------------------
 
 set "HERE=%~dp0"
@@ -98,7 +98,7 @@ echo Done. The setup program is in:
 echo   %HERE%Output
 echo.
 echo Install it, run the app once, then uninstall it to check that everything
-echo it changed is put back. See TEST-CHECKLIST.md, step 9.
+echo it changed is put back. See TEST-CHECKLIST.md, step 7.
 echo.
 pause
 exit /b 0
