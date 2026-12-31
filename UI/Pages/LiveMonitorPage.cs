@@ -199,21 +199,47 @@ public sealed partial class MainForm
 
     private void ToggleCapture()
     {
-        if (services.Frames.IsCapturing)
+        // A start waits for the previous capture's cleanup, which stops the ETW session and can
+        // take several seconds when the button is pressed again straight after Stop. On the UI
+        // thread that froze the window on the button he had just pressed, so the work runs on a
+        // task and the page refreshes when it settles.
+        if (captureToggle is { IsDisposed: false }) captureToggle.Enabled = false;
+        _ = Task.Run(() =>
         {
-            services.Frames.Stop();
-        }
-        else
-        {
-            // With no session, follow the last app he actually brought to the front: clicking
-            // Start here makes this window the foreground one, so asking Windows now would only
-            // ever answer "GameLagDoctor".
-            var target = services.Performance.IsActive ? services.Performance.TargetProcessId : services.Machine.LastForegroundProcessId;
-            var targetName = services.Performance.IsActive ? services.Performance.TargetName : services.Machine.LastForegroundName;
-            if (!services.Frames.Start(target, targetName, out var errorKey, out var errorArgs))
-                services.Frames.ReportStartFailure(errorKey ?? nameof(S.CaptureFailed), errorArgs);
-        }
-        RefreshLiveMonitor();
+            try
+            {
+                if (services.Frames.IsCapturing)
+                {
+                    services.Frames.Stop();
+                }
+                else
+                {
+                    // With no session, follow the last app he actually brought to the front: clicking
+                    // Start here makes this window the foreground one, so asking Windows now would only
+                    // ever answer "GameLagDoctor".
+                    var target = services.Performance.IsActive ? services.Performance.TargetProcessId : services.Machine.LastForegroundProcessId;
+                    var targetName = services.Performance.IsActive ? services.Performance.TargetName : services.Machine.LastForegroundName;
+                    if (!services.Frames.Start(target, targetName, out var errorKey, out var errorArgs))
+                        services.Frames.ReportStartFailure(errorKey ?? nameof(S.CaptureFailed), errorArgs);
+                }
+            }
+            catch (Exception error)
+            {
+                AppLog.Current.Warn("capture toggle failed: " + error.Message);
+            }
+            finally
+            {
+                try
+                {
+                    BeginInvoke((Action)(() =>
+                    {
+                        if (captureToggle is { IsDisposed: false }) captureToggle.Enabled = true;
+                        RefreshLiveMonitor();
+                    }));
+                }
+                catch { }
+            }
+        });
     }
 
     private void RefreshLiveMonitor()

@@ -190,7 +190,11 @@ public sealed partial class MainForm
         {
             Text = S.BackgroundStart,
             AutoSize = true,
-            Checked = services.Startup.IsRegistered,
+            // Never the live answer here: asking Windows means starting schtasks, and this runs while
+            // the page is being built on the UI thread. The last answer is shown, and the refresh at
+            // the end of RefreshProfilesPage fills it in on a task, which is what the rest of the page
+            // already does.
+            Checked = services.Startup.KnownRegistered ?? false,
             ForeColor = MainText,
             Font = new Font("Segoe UI", 10.5f),
             Margin = new Padding(0, 2, 0, 8)

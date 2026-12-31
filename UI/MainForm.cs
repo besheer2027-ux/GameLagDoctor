@@ -897,6 +897,7 @@ public sealed partial class MainForm : Form
     }
 
     private bool checkingGameExit;
+    private bool watchingGames;
 
     /// <summary>The window side of a game closing: the status line, the overlay and the pages.</summary>
     private void OnGameClosed(string? closed, int remaining)
@@ -952,20 +953,42 @@ public sealed partial class MainForm : Form
     /// </summary>
     private void WatchSavedGames()
     {
-        try
+        // Applying a profile runs powercfg, bcdedit, sc.exe and reg and waits on a process, which
+        // took seconds on the thread that owns the window: starting a game froze the app at the
+        // moment he was watching it. The watcher therefore does its work on a task and only the
+        // visible parts come back, exactly as the background watcher does.
+        if (watchingGames) return;
+        watchingGames = true;
+        _ = Task.Run(() =>
         {
-            if (services.AutoApply.Poll() is not { } result) return;
-            SetStatus(Loc.Format(S.AutoApplyDone, result.Application));
-            NotifySession(S.GameProfiles, Loc.Format(S.AutoApplyDone, result.Application));
-            if (result.Profile.ShowOverlay)
+            try
             {
-                OverlayHost.Current.Show();
-                overlayOpenedForGame = true;
+                if (services.AutoApply.Poll() is not { } result) return;
+                try { BeginInvoke((Action)(() => OnGamePrepared(result))); } catch { }
             }
-            sessionStateRefresh?.Invoke();
-            profileStateRefresh?.Invoke();
+            catch (Exception error)
+            {
+                // A profile that could not be applied used to vanish without a word, leaving him
+                // with a game that was never prepared and nothing on screen saying why.
+                AppLog.Current.Warn("auto-apply failed: " + error.Message);
+            }
+            finally { watchingGames = false; }
+        });
+    }
+
+    /// <summary>The window side of a saved game being prepared: the state line, the tray note and the overlay.</summary>
+    private void OnGamePrepared(AutoApplyResult result)
+    {
+        if (IsDisposed) return;
+        SetStatus(Loc.Format(S.AutoApplyDone, result.Application));
+        NotifySession(S.GameProfiles, Loc.Format(S.AutoApplyDone, result.Application));
+        if (result.Profile.ShowOverlay)
+        {
+            OverlayHost.Current.Show();
+            overlayOpenedForGame = true;
         }
-        catch { }
+        sessionStateRefresh?.Invoke();
+        profileStateRefresh?.Invoke();
     }
 
     private void SetStatus(string message)

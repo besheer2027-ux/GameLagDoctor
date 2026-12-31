@@ -275,7 +275,10 @@ public sealed partial class MainForm
             benchmarkLabel.Text = Loc.Format(S.BenchmarkAfterStage, SessionBenchmarkService.WindowSeconds);
             // The same entry point the Boost button and the watcher use: the session begins before
             // anything is applied, so the measured window is a real session and not a half one.
-            services.Performance.Start(target, preferGpu: true, SelectedDuration());
+            // It goes off the UI thread like every other apply: the benchmark window used to start
+            // with the window frozen for the length of the apply.
+            var duration = SelectedDuration();
+            await Task.Run(() => services.Performance.Start(target, preferGpu: true, duration));
             sessionStateRefresh?.Invoke();
 
             var after = await Task.Run(() => services.Benchmark.Measure(target.Id, target.Name, CancellationToken.None));

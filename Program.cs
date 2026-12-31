@@ -38,8 +38,25 @@ internal static class Program
 
         AppLog.Current.Trim();
         AppLog.Current.Info($"start, version {typeof(AppLog).Assembly.GetName().Version}, {Environment.OSVersion.VersionString}, 64-bit process: {Environment.Is64BitProcess}");
-        AppLog.Current.InstallUnhandledHandlers((report, error) => MessageBox.Show(
-            Loc.Format(S.CrashBody, error.Message, report), S.CrashTitle, MessageBoxButtons.OK, MessageBoxIcon.Error));
+        // A headless run never opens a dialog. The self-test runs from a console, and --restore-all
+        // is started hidden by the uninstaller and waited on with no time limit: a dialog nobody can
+        // see or close would hang the uninstall instead of failing. Those runs get the failure on the
+        // console and in the log, which is what the caller can actually read.
+        var headless = selfTest
+            || restoreJournal is { Length: > 0 }
+            || args.Any(argument => argument.Equals("--restore-all", StringComparison.OrdinalIgnoreCase));
+        if (headless)
+        {
+            AppLog.Current.InstallUnhandledHandlers((report, error) =>
+            {
+                try { Console.Error.WriteLine("FAILED: " + error.Message + " (report: " + report + ")"); } catch { }
+            });
+        }
+        else
+        {
+            AppLog.Current.InstallUnhandledHandlers((report, error) => MessageBox.Show(
+                Loc.Format(S.CrashBody, error.Message, report), S.CrashTitle, MessageBoxButtons.OK, MessageBoxIcon.Error));
+        }
 
         var services = AppServices.Current;
 
