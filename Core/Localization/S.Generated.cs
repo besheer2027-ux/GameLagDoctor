@@ -639,4 +639,6 @@ public static class S
     public static string CaptureFellBackToEvery => Loc.T("CaptureFellBackToEvery");
     public static string ClosingCheckedApps => Loc.T("ClosingCheckedApps");
     public static string ApplyingChanges => Loc.T("ApplyingChanges");
+    public static string UpdateUnstamped => Loc.T("UpdateUnstamped");
+    public static string UpdateNoticeBody => Loc.T("UpdateNoticeBody");
 }

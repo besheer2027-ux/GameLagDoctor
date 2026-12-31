@@ -50,8 +50,9 @@ public sealed partial class MainForm
     }
 
     /// <summary>
-    /// The update check. It reads the project's GitHub releases, says plainly that nothing is
-    /// downloaded or installed by itself, and gives the release page instead of taking over.
+    /// The update check. It compares the newest file uploaded to the release page with the moment
+    /// this build was compiled, says plainly that nothing is downloaded or installed by itself, and
+    /// gives the release page instead of taking over.
     /// </summary>
     private TableLayoutPanel BuildUpdatesCard()
     {
@@ -59,11 +60,28 @@ public sealed partial class MainForm
         AddParagraph(updates, S.UpdatesIntro);
         AddParagraph(updates, S.UpdatesNoSignature);
 
+        var buildLabel = new Label
+        {
+            Text = Loc.Format(S.UpdateCurrent, BuildStampText()),
+            AutoSize = true,
+            ForeColor = SecondaryText,
+            Font = new Font("Segoe UI", 9.5f),
+            // The stamp is Latin text and digits. Handed to the Arabic page's right-to-left layout
+            // it is reordered around the separators, so it is drawn as its own left-to-right run.
+            RightToLeft = RightToLeft.No,
+            MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0),
+            Margin = new Padding(0, 2, 0, 4)
+        };
+        AddContent(updates, buildLabel);
+
+        // Nothing is claimed before the first check answers: an empty line is honest, a line that
+        // says "you are current" before anything was read is not. A page rebuilt by a language or
+        // theme switch keeps the answer the last check gave, in the new language.
         updateStateLabel = new Label
         {
-            Text = Loc.Format(S.UpdateCurrent, UpdateService.CurrentVersion.ToString(3)),
+            Text = UpdateStateText(lastUpdateResult) ?? string.Empty,
             AutoSize = true,
-            ForeColor = MainText,
+            ForeColor = lastUpdateResult?.State == UpdateState.Available ? accent : MainText,
             Font = new Font("Segoe UI", 10.5f),
             MaximumSize = new Size(Math.Max(450, (pageHost?.ClientSize.Width ?? 920) - 110), 0),
             Margin = new Padding(0, 2, 0, 8)
@@ -71,30 +89,90 @@ public sealed partial class MainForm
         AddContent(updates, updateStateLabel);
 
         var row = ButtonRow();
-        row.Controls.Add(Action(S.UpdateCheckButton, () => _ = CheckForUpdates()));
+        row.Controls.Add(Action(S.UpdateCheckButton, () => _ = CheckForUpdates(manual: true)));
         row.Controls.Add(SecondaryAction(S.UpdateOpenRelease, OpenReleasePage));
         AddContent(updates, row);
+
+        // The check runs once, by itself, a couple of seconds after the page is up: he asked the
+        // app to tell him, not to wait until he remembers to press something. It is one background
+        // read on a timer; nothing on screen waits for it.
+        if (!updateAutoCheckStarted)
+        {
+            updateAutoCheckStarted = true;
+            var automatic = new System.Windows.Forms.Timer { Interval = 2500 };
+            automatic.Tick += (_, _) =>
+            {
+                automatic.Stop();
+                automatic.Dispose();
+                _ = CheckForUpdates(manual: false);
+            };
+            automatic.Start();
+        }
         return updates;
     }
 
     private Label? updateStateLabel;
+    private UpdateCheckResult? lastUpdateResult;
+    private bool checkingUpdates;
+    private bool updateAutoCheckStarted;
+    private bool updateNoticeShown;
 
-    private async Task CheckForUpdates()
+    private async Task CheckForUpdates(bool manual)
     {
-        if (updateStateLabel is null || updateStateLabel.IsDisposed) return;
-        updateStateLabel.Text = S.UpdateChecking;
-        UpdateCheckResult result;
-        try { result = await services.Updates.CheckAsync(); }
-        catch (Exception error) { result = new UpdateCheckResult(UpdateState.Failed, Detail: error.Message); }
-        if (updateStateLabel.IsDisposed) return;
-        updateStateLabel.Text = result.State switch
+        if (checkingUpdates) return;
+        var label = updateStateLabel;
+        if (label is null || label.IsDisposed) return;
+        checkingUpdates = true;
+        var previous = label.Text;
+        try
         {
-            UpdateState.UpToDate => Loc.Format(S.UpdateUpToDate, result.Tag ?? UpdateService.CurrentVersion.ToString(3)),
-            UpdateState.Available => Loc.Format(S.UpdateAvailable, result.Tag ?? "?", result.PublishedAt?.ToLocalTime().ToString("yyyy-MM-dd") ?? "?"),
-            UpdateState.NoReleases => S.UpdateNoReleases,
-            _ => Loc.Format(S.UpdateFailed, result.Detail ?? string.Empty)
-        };
-        AppLog.Current.Info($"update check: {result.State} {result.Tag} {result.Detail}".TrimEnd());
+            if (manual) label.Text = S.UpdateChecking;
+            UpdateCheckResult result;
+            try { result = await services.Updates.CheckAsync(); }
+            catch (Exception error) { result = new UpdateCheckResult(UpdateState.Failed, Detail: error.Message); }
+            if (label.IsDisposed) return;
+            lastUpdateResult = result;
+            // A check that did not finish says nothing at all: an unreachable GitHub is not
+            // evidence of a newer build, so the line keeps whatever it said before.
+            label.Text = UpdateStateText(result) ?? previous;
+            label.ForeColor = result.State == UpdateState.Available ? accent : MainText;
+            AppLog.Current.Info($"update check: {result.State} {result.Tag} {result.Detail}".TrimEnd());
+            if (result.State == UpdateState.Available && !updateNoticeShown)
+            {
+                updateNoticeShown = true;
+                TrayHost.Show(S.UpdatesTitle, S.UpdateNoticeBody);
+            }
+        }
+        finally { checkingUpdates = false; }
+    }
+
+    /// <summary>
+    /// What the card says about one check, or null when the check could not tell - which is what
+    /// keeps a failure from being turned into a claim.
+    /// </summary>
+    private static string? UpdateStateText(UpdateCheckResult? result) => result?.State switch
+    {
+        UpdateState.Available => Loc.Format(S.UpdateAvailable, UploadedAt(result!.NewestUpload)),
+        UpdateState.UpToDate => Loc.Format(S.UpdateUpToDate, UploadedAt(result!.NewestUpload)),
+        UpdateState.NoReleases => S.UpdateNoReleases,
+        UpdateState.Unstamped => S.UpdateUnstamped,
+        _ => null
+    };
+
+    /// <summary>
+    /// The upload time as a short local date and time, or a dash when GitHub gave none. It is
+    /// wrapped in left-to-right embedding marks, so the date and the time keep their order inside
+    /// an Arabic sentence instead of swapping places around the space between them.
+    /// </summary>
+    private static string UploadedAt(DateTimeOffset? stamp) =>
+        stamp is null ? "—" : "\u202A" + stamp.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + "\u202C";
+
+    /// <summary>Version, compile time and commit, as one line he can quote when he reports a problem.</summary>
+    private static string BuildStampText()
+    {
+        var version = UpdateService.CurrentVersion.ToString(3);
+        if (!BuildStamp.Known) return version;
+        return version + " · " + BuildStamp.TimeUtc!.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + " · " + BuildStamp.Commit;
     }
 
     private void OpenReleasePage()

@@ -44,7 +44,8 @@ internal static class Program
         // console and in the log, which is what the caller can actually read.
         var headless = selfTest
             || restoreJournal is { Length: > 0 }
-            || args.Any(argument => argument.Equals("--restore-all", StringComparison.OrdinalIgnoreCase));
+            || args.Any(argument => argument.Equals("--restore-all", StringComparison.OrdinalIgnoreCase))
+            || args.Any(argument => argument.Equals("--check-updates", StringComparison.OrdinalIgnoreCase));
         if (headless)
         {
             AppLog.Current.InstallUnhandledHandlers((report, error) =>
@@ -63,6 +64,27 @@ internal static class Program
         if (selfTest)
         {
             RunSelfTest(args);
+            return;
+        }
+
+        // Prints what the update check sees, in one line per fact, and exits. It exists so the
+        // check can be looked at without opening a window: on a machine, in a terminal, or by
+        // anything that wants to know whether this build is behind. Exit code 10 means a newer
+        // build is published, 0 that nothing newer was uploaded, 2 that the check could not tell.
+        if (args.Any(argument => argument.Equals("--check-updates", StringComparison.OrdinalIgnoreCase)))
+        {
+            UseParentConsole();
+            var checkedResult = services.Updates.CheckAsync().GetAwaiter().GetResult();
+            Console.WriteLine("build:  " + UpdateService.CurrentVersion.ToString(3) + " · " + (BuildStamp.TimeUtc?.ToString("u") ?? "no build time") + " · " + BuildStamp.Commit);
+            Console.WriteLine("state:  " + checkedResult.State + (checkedResult.Tag is null ? string.Empty : " " + checkedResult.Tag) + (checkedResult.Detail is null ? string.Empty : " (" + checkedResult.Detail + ")"));
+            Console.WriteLine("newest: " + (checkedResult.NewestUpload?.ToString("u") ?? "none") + (checkedResult.NewestAsset is null ? string.Empty : " · " + checkedResult.NewestAsset));
+            Console.WriteLine("page:   " + (checkedResult.ReleaseUrl ?? UpdateService.ReleasesPage));
+            Environment.ExitCode = checkedResult.State switch
+            {
+                UpdateState.Available => 10,
+                UpdateState.UpToDate => 0,
+                _ => 2
+            };
             return;
         }
 

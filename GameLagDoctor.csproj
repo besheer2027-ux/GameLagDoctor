@@ -11,14 +11,10 @@
     <RootNamespace>GameLagDoctor</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.9.1</Version>
+    <Version>1.9.2</Version>
     <Company>bisho_cs</Company>
     <Product>GameLagDoctor</Product>
     <Description>Windows diagnostics and game performance utility</Description>
-    <!-- Lets the project restore and build on a non-Windows machine; it has no effect on Windows. -->
-    <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
-    <AnalysisLevel>latest</AnalysisLevel>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="whatsapp-logo.png" LogicalName="GameLagDoctor.whatsapp-logo.png" />
@@ -26,20 +22,39 @@
     <EmbeddedResource Include="Resources\Strings_en.json" LogicalName="GameLagDoctor.Resources.Strings_en.json" />
     <EmbeddedResource Include="Resources\Strings_ar.json" LogicalName="GameLagDoctor.Resources.Strings_ar.json" />
   </ItemGroup>
+
+  <!--
+    The build stamp. Every build carries the moment it was compiled, and the commit it came from,
+    compiled into the assembly as metadata. The update check compares the newest upload on the
+    release page against this moment instead of against a version number: a corrected file can be
+    uploaded over the same version, and a version comparison then tells someone running the old
+    file that he is current. Two builds of 1.9.2 are told apart by when they were made.
+    A build made outside a git checkout still compiles and still checks updates; only the commit
+    it prints says "unknown".
+  -->
   <ItemGroup>
-    <!-- PresentMon is Intel's console capture tool (MIT). It ships beside the app, is never linked,
-         and its Authenticode signature is checked before it is started. -->
-    <!-- CopyToPublishDirectory as well: a single-file self-contained publish otherwise leaves
-         PresentMon.exe behind, and the app then reports the capture tool as missing on a machine
-         that has it. The self-contained build is the one that goes to a machine with no .NET. -->
-    <None Include="LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <None Include="README.md" Link="README.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <None Include="THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <!-- ExcludeFromSingleFile: a single-file publish bundles native binaries into the app and
-         extracts them to a temp folder at run time, so PresentMon.exe never appeared next to the
-         app and the capture tool was reported missing on a machine that had it. This metadata
-         keeps it a real file in the publish folder, in every publish shape. -->
-    <None Include="tools\presentmon\PresentMon.exe" Link="PresentMon.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
-    <None Include="tools\presentmon\LICENSE-PresentMon.txt" Link="LICENSE-PresentMon.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <AssemblyMetadata Include="BuildTimeUtc" Value="$([System.DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))" />
   </ItemGroup>
+
+  <Target Name="AddBuildCommit" BeforeTargets="BeforeCompile">
+    <Exec Command="git rev-parse --short HEAD" WorkingDirectory="$(MSBuildProjectDirectory)" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_BuildCommitOutput" />
+    </Exec>
+    <PropertyGroup>
+      <_BuildCommit></_BuildCommit>
+      <_BuildCommit Condition="'$(_BuildCommitOutput)' != ''">$(_BuildCommitOutput.Trim())</_BuildCommit>
+      <_BuildCommit Condition="'$(_BuildCommit)' == ''">unknown</_BuildCommit>
+      <_BuildCommitFile>$(IntermediateOutputPath)BuildCommit.g.cs</_BuildCommitFile>
+    </PropertyGroup>
+    <ItemGroup>
+      <_BuildCommitAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>BuildCommit</_Parameter1>
+        <_Parameter2>$(_BuildCommit)</_Parameter2>
+      </_BuildCommitAttribute>
+    </ItemGroup>
+    <WriteCodeFragment AssemblyAttributes="@(_BuildCommitAttribute)" Language="C#" OutputFile="$(_BuildCommitFile)" />
+    <ItemGroup>
+      <Compile Include="$(_BuildCommitFile)" />
+    </ItemGroup>
+  </Target>
 </Project>

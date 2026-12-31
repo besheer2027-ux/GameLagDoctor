@@ -37,7 +37,7 @@ GameLagDoctor is a Windows desktop utility for checking hardware and system heal
 | **Background watcher** | The same watcher with no window: a tray icon and an optional start-with-Windows entry, so saved games are prepared without opening the app. |
 | **Security** | Quick and full scans through Microsoft Defender already installed in Windows. |
 | **Comfort** | English/Egyptian Arabic UI, dark, light and a warm eye-comfort appearance. |
-| **Updates** | A check of this project's GitHub releases. It tells you when a newer version exists and links to it; it never downloads or installs anything by itself. |
+| **Updates** | A check of this project's release page. It compares the newest uploaded file with the moment your build was compiled, so a corrected file uploaded over the same version number still counts as a newer build. It links to the release page and never downloads or installs anything by itself. |
 
 ## How the app protects your machine
 
@@ -135,7 +135,7 @@ Preferences that 1.9.1 already stored stay in `HKCU\Software\GameLagDoctor`, so 
 
 - The app has no analytics and uploads no scan reports.
 - Diagnostics use Windows information and tools on the local PC. Defender scans are started through Windows Security.
-- The only network calls the app makes are the ones you start: the AI assistant when you ask it something, the update check when you press it, and opening the release or WhatsApp page in your browser.
+- The only network calls the app makes are these: the AI assistant when you ask it something, one update check shortly after the app starts and again whenever you press it, and opening the release or WhatsApp page in your browser.
 - The app asks Windows for administrator permission at launch, because the diagnostics and the performance session need it.
 - Performance settings are temporary and are designed to restore their previous values. Keep the app open while a session is active, or use the background watcher.
 
@@ -193,7 +193,7 @@ GameLagDoctor برنامج لويندوز بيساعدك تتابع استهلا
 - **المراقب في الخلفية:** نفس المراقب من غير نافذة، بأيقونة في التراي واختيار البدء مع ويندوز، عشان يجهّز ألعابك من غير ما تفتح البرنامج.
 - **الحماية:** تشغيل فحص سريع أو كامل باستخدام Microsoft Defender الموجود في ويندوز.
 - **تجربة استخدام مريحة:** إنجليزي وعربي مصري، مظهر داكن وفاتح ومظهر مريح للعين.
-- **التحديثات:** فحص إصدارات المشروع على GitHub، بيقولك لما يبقى فيه نسخة أحدث ويديك اللينك، وعمره ما بينزّل أو يثبّت حاجة لوحده.
+- **التحديثات:** فحص لصفحة إصدارات المشروع. بيوازن آخر ملف اترفع بالوقت اللي اتبنت فيه نسختك، فأي ملف متصلح يترفع فوق نفس رقم الإصدار بيتحسب بناء أحدث. بيديك لينك صفحة الإصدار، وعمره ما بينزّل أو يثبّت حاجة لوحده.
 
 ### حماية جهازك
 
@@ -245,7 +245,7 @@ cd GameLagDoctor
 
 - البرنامج مش بيجمع تحليلات ومش بيرفع تقارير الفحص.
 - الفحوصات بتستخدم بيانات وأدوات ويندوز على نفس الجهاز. فحص الفيروسات بيتم عن طريق Microsoft Defender.
-- الشبكة بتتستخدم بس في اللي انت بتبدأه: المساعد الذكي لما تسأله، وفحص التحديثات لما تدوس عليه، وفتح صفحة الإصدار أو واتساب في المتصفح.
+- الشبكة بتتستخدم في الحاجات دي بس: المساعد الذكي لما تسأله، وفحص تحديثات واحد بعد ما البرنامج يفتح بكام ثانية وكمان لما تدوس عليه، وفتح صفحة الإصدار أو واتساب في المتصفح.
 - البرنامج بيطلب صلاحية مسؤول من ويندوز وقت التشغيل، لأن الفحوصات وجلسة الأداء محتاجينها.
 - إعدادات الأداء مؤقتة، وسيب البرنامج مفتوح طول الجلسة أو استخدم المراقب في الخلفية.
 

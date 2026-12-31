@@ -605,13 +605,13 @@
   "CrashTitle": "GameLagDoctor stopped unexpectedly",
   "CrashBody": "Something failed: {0}\n\nA report was written to:\n{1}\n\nSend that file along with what you were doing.",
   "UpdatesTitle": "Updates",
-  "UpdatesIntro": "Checks this project's GitHub releases for a newer version. It never downloads or installs anything by itself.",
-  "UpdatesNoSignature": "There is no code-signing certificate yet, so a release file cannot be checked as signed. This check only tells you when a newer version exists and gives you the release page.",
+  "UpdatesIntro": "Checks this project's release page against the moment this build was compiled. A file uploaded after it counts as a newer build, even when the version number did not change. It never downloads or installs anything by itself.",
+  "UpdatesNoSignature": "There is no code-signing certificate yet, so a release file cannot be checked as signed. This check only tells you when a newer build was uploaded and gives you the release page.",
   "UpdateCheckButton": "Check for updates",
   "UpdateOpenRelease": "Open the release page",
   "UpdateChecking": "Checking the GitHub releases…",
-  "UpdateUpToDate": "You are on the newest published version ({0}).",
-  "UpdateAvailable": "A newer version is published: {0}, released {1}. Open the release page to download it.",
+  "UpdateUpToDate": "Nothing has been uploaded since this build was compiled: the newest upload is {0}.",
+  "UpdateAvailable": "A newer build was uploaded on {0}. Open the release page to download it.",
   "UpdateNoReleases": "No release has been published yet, so there is nothing newer to install.",
   "UpdateFailed": "The check could not finish: {0}",
   "UpdateCurrent": "This build: {0}",
@@ -630,5 +630,7 @@
   "Architecture32": "32-bit",
   "CaptureFellBackToEvery": "No frames came from that process, so this capture now follows every application. Choose the game again to follow only it.",
   "ClosingCheckedApps": "Closing the checked apps…",
-  "ApplyingChanges": "Applying…"
+  "ApplyingChanges": "Applying…",
+  "UpdateUnstamped": "This build carries no build time, so there is nothing to compare an upload against. No claim is made either way.",
+  "UpdateNoticeBody": "A newer build is on the release page."
 }
