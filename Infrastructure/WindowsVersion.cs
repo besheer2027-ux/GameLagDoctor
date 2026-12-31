@@ -113,9 +113,13 @@ public sealed record WindowsVersionInfo(
         var release = ReleaseFor(build, displayVersion, releaseId);
 
         // A server calls itself "Windows Server 2025 Datacenter", not "Windows 11 Datacenter", and
-        // there is no family-plus-edition name for it. Its own name is the truthful one.
-        if (productType != NativeMethods.WorkstationProductType && name is not null)
-            return new WindowsVersionInfo(major, minor, build, updateBuildRevision, name, null, release, name, name, true);
+        // there is no family-plus-edition name for it. Its own name is the truthful one; when even that
+        // cannot be read, "Windows Server" is a family and not a version claim, so it is safe to say.
+        if (productType != NativeMethods.WorkstationProductType)
+        {
+            var serverName = name ?? "Windows Server";
+            return new WindowsVersionInfo(major, minor, build, updateBuildRevision, serverName, null, release, serverName, name, true);
+        }
 
         var family = FamilyFor(build);
 

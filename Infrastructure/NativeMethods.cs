@@ -179,7 +179,9 @@ public static class NativeMethods
     /// <summary>1 on a workstation; 2 on a domain controller and 3 on a server, which are named differently.</summary>
     public const byte WorkstationProductType = 1;
 
-    [DllImport("ntdll.dll", CharSet = CharSet.Unicode)]
+    // ExactSpelling: ntdll exports "RtlGetVersion" and nothing else, so the W/A lookup the default
+    // marshaling would try first is a wasted call that fails on the way to the right one.
+    [DllImport("ntdll.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     public static extern int RtlGetVersion(ref OsVersionInfoEx version);
 
     // ---- processors ----
