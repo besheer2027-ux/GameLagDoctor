@@ -53,13 +53,15 @@ public sealed partial class MainForm
         body.Controls.Add(card);
     }
 
-    private void StartDefenderScan(bool full)
+    private async void StartDefenderScan(bool full)
     {
         var type = full ? S.Full : S.Quick;
         if (MessageBox.Show(Loc.Format(S.StartAMicrosoftDefenderScan, type), "Microsoft Defender", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        // Finding MpCmdRun means walking Defender's platform folders, and starting it launches a
+        // signed Microsoft binary: both take a moment, and neither belongs on the UI thread.
         try
         {
-            services.Defender.StartScan(full);
+            await Task.Run(() => services.Defender.StartScan(full));
             SetStatus(S.DefenderScanLaunched);
         }
         catch (Exception ex) { Error(ex.Message); }

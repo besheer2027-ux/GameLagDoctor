@@ -1,4 +1,5 @@
 using GameLagDoctor.Core;
+using GameLagDoctor.Infrastructure;
 using GameLagDoctor.Models;
 using GameLagDoctor.Services;
 
@@ -14,6 +15,9 @@ public sealed partial class MainForm
     private FrametimeChart? frametimeChart;
     private Action? liveMonitorRefresh;
     private bool? lastCaptureState;
+    private DisplayRefreshInfo? displayReading;
+    private bool readingDisplay;
+    private DateTime displayReadAt = DateTime.MinValue;
 
     private void BuildLiveMonitor(FlowLayoutPanel body)
     {
@@ -242,37 +246,39 @@ public sealed partial class MainForm
         });
     }
 
+    /// <summary>
+    /// Draws the page from what is already known. Nothing here asks Windows anything: the display
+    /// reading and the machine readout arrive on their own tasks, and a value that has not changed
+    /// is not written back into its label, because assigning the same text still lays the whole
+    /// page out again and this runs several times a second.
+    /// </summary>
     private void RefreshLiveMonitor()
     {
         if (captureStateLabel is null || captureToggle is null || frametimeChart is null) return;
 
-        var display = services.Display.Read(Handle);
-        if (displayLabel is not null)
-        {
-            displayLabel.Text = display.CurrentHz is int currentHz
-                ? Loc.Format(S.DisplayRefreshLine, currentHz, display.MaxHz ?? currentHz)
-                : S.DisplayRefreshUnknown;
-        }
-        if (frametimeChart is not null)
-        {
-            frametimeChart.ReferenceMs = display.FrameBudgetMs;
-            frametimeChart.ReferenceLabel = display.CurrentHz is int rate ? Loc.Format(S.MillisecondsValue, 1000.0 / rate) : string.Empty;
-        }
-        if (chartCaption is not null)
-        {
-            chartCaption.Text = display.CurrentHz is int captionRate && display.FrameBudgetMs is double budget
-                ? Loc.Format(S.FrameTimeChartCaptionWithRefresh, 4.0, captionRate, budget)
-                : Loc.Format(S.FrameTimeChartCaptionNoRefresh, 4.0);
-        }
+        var display = displayReading ?? DisplayRefreshInfo.Unknown;
+        RequestDisplayRead();
+        SetText(displayLabel, display.CurrentHz is int currentHz
+            ? Loc.Format(S.DisplayRefreshLine, currentHz, display.MaxHz ?? currentHz)
+            : S.DisplayRefreshUnknown);
+        frametimeChart.ReferenceMs = display.FrameBudgetMs;
+        frametimeChart.ReferenceLabel = display.CurrentHz is int rate ? Loc.Format(S.MillisecondsValue, 1000.0 / rate) : string.Empty;
+        SetText(chartCaption, display.CurrentHz is int captionRate && display.FrameBudgetMs is double budget
+            ? Loc.Format(S.FrameTimeChartCaptionWithRefresh, 4.0, captionRate, budget)
+            : Loc.Format(S.FrameTimeChartCaptionNoRefresh, 4.0));
 
         var snapshot = services.Frames.Snapshot();
         var capturing = snapshot.IsCapturing;
 
-        captureStateLabel.Text = capturing
+        SetText(captureStateLabel, capturing
             ? Loc.Format(S.CaptureStateOn, snapshot.Application ?? S.CaptureWaitingForGame)
-            : S.CaptureStateOff;
-        captureStateLabel.ForeColor = capturing ? SessionOnColor : SecondaryText;
-        captureToggle.Text = capturing ? S.StopCapture : S.StartCapture;
+            : S.CaptureStateOff);
+        if (captureStateLabel is { IsDisposed: false })
+        {
+            var colour = capturing ? SessionOnColor : SecondaryText;
+            if (captureStateLabel.ForeColor != colour) captureStateLabel.ForeColor = colour;
+        }
+        SetText(captureToggle, capturing ? S.StopCapture : S.StartCapture);
         if (captureToggle is PillButton pill && lastCaptureState != capturing)
         {
             pill.Primary = capturing;
@@ -285,15 +291,12 @@ public sealed partial class MainForm
         }
 
         RefreshMachineNow(snapshot);
-        if (captureStatusLabel is not null) captureStatusLabel.Text = DescribeStatus(snapshot);
-        if (framesLabel is not null)
-        {
-            framesLabel.Text = snapshot.IsCapturing || snapshot.Frames.HasFrames
-                ? snapshot.Targeted
-                    ? Loc.Format(S.FramesCapturedTarget, snapshot.Frames.FrameCount, snapshot.Application ?? S.CaptureWaitingForGame, snapshot.ApplicationProcessId > 0 ? snapshot.ApplicationProcessId : snapshot.TargetProcessId)
-                    : Loc.Format(S.FramesCapturedAny, snapshot.Frames.FrameCount, snapshot.Application ?? S.AnyApplication)
-                : string.Empty;
-        }
+        SetText(captureStatusLabel, DescribeStatus(snapshot));
+        SetText(framesLabel, snapshot.IsCapturing || snapshot.Frames.HasFrames
+            ? snapshot.Targeted
+                ? Loc.Format(S.FramesCapturedTarget, snapshot.Frames.FrameCount, snapshot.Application ?? S.CaptureWaitingForGame, snapshot.ApplicationProcessId > 0 ? snapshot.ApplicationProcessId : snapshot.TargetProcessId)
+                : Loc.Format(S.FramesCapturedAny, snapshot.Frames.FrameCount, snapshot.Application ?? S.AnyApplication)
+            : string.Empty);
 
         var frames = snapshot.Frames;
         // Nothing is shown as a measurement unless the capture is running and frames are still
@@ -304,35 +307,76 @@ public sealed partial class MainForm
         // the smoothed number is never the only number on screen.
         // A stalled feed dashes the headline rather than leaving a frozen number that still
         // claims to be a measurement.
-        if (fpsValue is not null) fpsValue.Text = hasData && !waiting ? Loc.Format(S.FpsValue, frames.SmoothedFps) : S.NoReadingYet;
-        if (fpsFoot is not null)
-        {
-            var raw = Loc.Format(S.FpsValue, frames.Fps);
-            var appPrefix = snapshot.Application is string capturedApp ? capturedApp + " · " : string.Empty;
-            fpsFoot.Text = appPrefix + (!hasData
-                ? (waiting ? S.WaitingForData : string.Empty)
-                : display.CurrentHz is int refreshRate
-                    ? Loc.Format(S.FpsFootPercentAndRaw, 100.0 * frames.SmoothedFps / refreshRate, refreshRate, raw)
-                    : Loc.Format(S.FpsFootRawOnly, raw));
-        }
-        if (onePercentValue is not null) onePercentValue.Text = hasData ? Loc.Format(S.FpsValue, frames.OnePercentLowFps) : S.NoReadingYet;
-        if (pointOnePercentValue is not null) pointOnePercentValue.Text = hasData ? Loc.Format(S.FpsValue, frames.PointOnePercentLowFps) : S.NoReadingYet;
-        if (averageValue is not null) averageValue.Text = hasData ? Loc.Format(S.MillisecondsValue, frames.AverageFrameTimeMs) : S.NoReadingYet;
-        if (worstValue is not null) worstValue.Text = hasData ? Loc.Format(S.MillisecondsValue, frames.WorstFrameTimeMs) : S.NoReadingYet;
+        SetText(fpsValue, hasData && !waiting ? Loc.Format(S.FpsValue, frames.SmoothedFps) : S.NoReadingYet);
+        var raw = Loc.Format(S.FpsValue, frames.Fps);
+        var appPrefix = snapshot.Application is string capturedApp ? capturedApp + " · " : string.Empty;
+        SetText(fpsFoot, appPrefix + (!hasData
+            ? (waiting ? S.WaitingForData : string.Empty)
+            : display.CurrentHz is int refreshRate
+                ? Loc.Format(S.FpsFootPercentAndRaw, 100.0 * frames.SmoothedFps / refreshRate, refreshRate, raw)
+                : Loc.Format(S.FpsFootRawOnly, raw)));
+        SetText(onePercentValue, hasData ? Loc.Format(S.FpsValue, frames.OnePercentLowFps) : S.NoReadingYet);
+        SetText(pointOnePercentValue, hasData ? Loc.Format(S.FpsValue, frames.PointOnePercentLowFps) : S.NoReadingYet);
+        SetText(averageValue, hasData ? Loc.Format(S.MillisecondsValue, frames.AverageFrameTimeMs) : S.NoReadingYet);
+        SetText(worstValue, hasData ? Loc.Format(S.MillisecondsValue, frames.WorstFrameTimeMs) : S.NoReadingYet);
 
-        frametimeChart?.SetSamples(snapshot.RecentFrames);
+        frametimeChart.SetSamples(snapshot.RecentFrames);
 
-        if (bottleneckValue is not null) bottleneckValue.Text = DescribeBottleneck(snapshot.Bottleneck);
-        if (bottleneckContext is not null)
+        SetText(bottleneckValue, DescribeBottleneck(snapshot.Bottleneck));
+        var assessment = snapshot.Bottleneck;
+        SetText(bottleneckContext, snapshot.IsCapturing
+            ? Loc.Format(S.BottleneckContext, assessment.MachineCpuPercent, CpuText(assessment),
+                assessment.BusiestThreadPercent is double thread ? Loc.Format(S.BusiestThreadText, thread) : S.CpuNotMeasured,
+                Environment.ProcessorCount)
+            : string.Empty);
+        if (gpuNoteLabel is { IsDisposed: false } && gpuNoteLabel.Visible != (snapshot.GpuPercent is null))
+            gpuNoteLabel.Visible = snapshot.GpuPercent is null;
+    }
+
+    /// <summary>
+    /// Asks for the display reading on a task. Reading it enumerates every mode Windows lists for
+    /// the monitor - up to 512 of them - which is not work for the thread that draws the window,
+    /// and it is only re-read when the cached answer is older than the service's own window.
+    /// </summary>
+    private void RequestDisplayRead()
+    {
+        if (readingDisplay || IsDisposed || !IsHandleCreated) return;
+        if (displayReading is not null && DateTime.UtcNow - displayReadAt < TimeSpan.FromSeconds(5)) return;
+        readingDisplay = true;
+        var handle = Handle;
+        _ = Task.Run(() =>
         {
-            var assessment = snapshot.Bottleneck;
-            bottleneckContext.Text = snapshot.IsCapturing
-                ? Loc.Format(S.BottleneckContext, assessment.MachineCpuPercent, CpuText(assessment),
-                    assessment.BusiestThreadPercent is double thread ? Loc.Format(S.BusiestThreadText, thread) : S.CpuNotMeasured,
-                    Environment.ProcessorCount)
-                : string.Empty;
-        }
-        if (gpuNoteLabel is not null) gpuNoteLabel.Visible = snapshot.GpuPercent is null;
+            DisplayRefreshInfo info;
+            try { info = services.Display.Read(handle); }
+            catch { info = DisplayRefreshInfo.Unknown; }
+            try
+            {
+                BeginInvoke((Action)(() =>
+                {
+                    displayReading = info;
+                    displayReadAt = DateTime.UtcNow;
+                    readingDisplay = false;
+                    RefreshLiveMonitor();
+                }));
+            }
+            catch { readingDisplay = false; }
+        });
+    }
+
+    /// <summary>Assigns text only when it differs: the same string still costs a full page layout.</summary>
+    private static void SetText(Label? label, string value)
+    {
+        if (label is null || label.IsDisposed) return;
+        if (string.Equals(label.Text, value, StringComparison.Ordinal)) return;
+        label.Text = value;
+    }
+
+    /// <summary>Assigns a button caption only when it differs.</summary>
+    private static void SetText(Button? button, string value)
+    {
+        if (button is null || button.IsDisposed) return;
+        if (string.Equals(button.Text, value, StringComparison.Ordinal)) return;
+        button.Text = value;
     }
 
     /// <summary>
@@ -346,36 +390,30 @@ public sealed partial class MainForm
         {
             if (!snapshot.IsCapturing)
             {
-                machineCaptureLabel.Text = S.MachineWaiting;
+                SetText(machineCaptureLabel, S.MachineWaiting);
             }
             else if (snapshot.Application is string app)
             {
                 var name = snapshot.ApplicationProcessId > 0
                     ? Loc.Format(S.ProcessWithPid, app, snapshot.ApplicationProcessId)
                     : app;
-                machineCaptureLabel.Text = snapshot.SecondsSinceLastFrame > 1.5
+                SetText(machineCaptureLabel, snapshot.SecondsSinceLastFrame > 1.5
                     ? Loc.Format(S.MachineCapturingWaiting, name)
-                    : Loc.Format(S.MachineCapturing, name, Loc.Format(S.FpsValue, snapshot.Frames.Fps));
+                    : Loc.Format(S.MachineCapturing, name, Loc.Format(S.FpsValue, snapshot.Frames.Fps)));
             }
             else
             {
-                machineCaptureLabel.Text = S.CaptureWaiting;
+                SetText(machineCaptureLabel, S.CaptureWaiting);
             }
         }
 
         var activity = services.Machine.Current;
-        if (machineCpuLabel is not null)
-        {
-            machineCpuLabel.Text = activity.HasCpu
-                ? Loc.Format(S.MachineTopCpu, JoinProcesses(activity.TopCpu, entry => Loc.Format(S.ProcessCpuEntry, entry.Name, entry.CpuPercent)))
-                : S.MachineReading;
-        }
-        if (machineMemoryLabel is not null)
-        {
-            machineMemoryLabel.Text = activity.TopMemory.Count > 0
-                ? Loc.Format(S.MachineTopMemory, JoinProcesses(activity.TopMemory, entry => Loc.Format(S.ProcessMemoryEntry, entry.Name, DescribeMemory(entry.MemoryMb))))
-                : S.MachineReading;
-        }
+        SetText(machineCpuLabel, activity.HasCpu
+            ? Loc.Format(S.MachineTopCpu, JoinProcesses(activity.TopCpu, entry => Loc.Format(S.ProcessCpuEntry, entry.Name, entry.CpuPercent)))
+            : S.MachineReading);
+        SetText(machineMemoryLabel, activity.TopMemory.Count > 0
+            ? Loc.Format(S.MachineTopMemory, JoinProcesses(activity.TopMemory, entry => Loc.Format(S.ProcessMemoryEntry, entry.Name, DescribeMemory(entry.MemoryMb))))
+            : S.MachineReading);
     }
 
     private static string JoinProcesses(IReadOnlyList<LiveProcessSample> entries, Func<LiveProcessSample, string> render)

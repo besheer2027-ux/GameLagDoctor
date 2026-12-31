@@ -143,4 +143,57 @@ public sealed class GameProfileService
     }
 
     public bool IsRunning(GameProfile profile) => FindProcess(profile) is not null;
+
+    /// <summary>
+    /// Which saved games are running, in one pass over the process list.
+    ///
+    /// The page used to ask once per row, and each answer opened every process again, so a list
+    /// of ten saved games walked the whole machine ten times on the thread that draws the
+    /// window. The caller runs this on a task.
+    /// </summary>
+    public IReadOnlyDictionary<string, bool> RunningStates()
+    {
+        var states = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var wanted = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var profile in document.Profiles)
+        {
+            var name = profile.MatchName;
+            if (!string.IsNullOrWhiteSpace(name) && !wanted.ContainsKey(name)) wanted[name] = new List<int>();
+        }
+        if (wanted.Count == 0) return states;
+
+        foreach (var process in Process.GetProcesses())
+        {
+            try
+            {
+                if (process.Id == Environment.ProcessId) continue;
+                if (wanted.TryGetValue(process.ProcessName, out var ids)) ids.Add(process.Id);
+            }
+            catch { }
+            finally { process.Dispose(); }
+        }
+
+        foreach (var profile in document.Profiles)
+        {
+            var running = false;
+            if (!string.IsNullOrWhiteSpace(profile.MatchName) && wanted.TryGetValue(profile.MatchName, out var ids))
+            {
+                foreach (var id in ids)
+                {
+                    // The path is only read for a process whose name already matches, so the
+                    // expensive part is paid for the few candidates instead of every process.
+                    string? path = null;
+                    try
+                    {
+                        using var process = Process.GetProcessById(id);
+                        path = process.MainModule?.FileName;
+                    }
+                    catch { }
+                    if (profile.Matches(profile.MatchName, path)) { running = true; break; }
+                }
+            }
+            states[profile.Id] = running;
+        }
+        return states;
+    }
 }

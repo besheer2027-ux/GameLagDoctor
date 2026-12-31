@@ -27,9 +27,10 @@ public sealed partial class MainForm : Form
     private readonly System.Windows.Forms.Timer motionTimer = new() { Interval = 16 };
     private int motionFrame;
     private readonly System.Windows.Forms.Timer uiTimer = new() { Interval = 60 };
-    // Ten refreshes a second: the numbers do not change faster than that, and each refresh
-    // relaid out the whole page.
-    private readonly System.Windows.Forms.Timer monitorTimer = new() { Interval = 100 };
+    // Four refreshes a second. Each refresh lays the page out again, and the numbers on it do not
+    // change faster than that: ten a second kept the UI thread busy enough that a click waited
+    // behind the next redraw.
+    private readonly System.Windows.Forms.Timer monitorTimer = new() { Interval = 250 };
     private float uiPhase;
     private readonly List<NavButton> navButtons = new();
     private readonly Dictionary<string, Control> pageCache = new();
@@ -144,10 +145,13 @@ public sealed partial class MainForm : Form
             {
                 TrayHost.Shutdown();
                 profileTimer.Stop(); profileTimer.Dispose();
+                profileWatch?.Stop(); profileWatch?.Dispose();
                 OverlayHost.Shutdown();
                 liveTimer.Stop(); motionTimer.Stop(); uiTimer.Stop(); monitorTimer.Stop();
                 liveTimer.Dispose(); motionTimer.Dispose(); uiTimer.Dispose(); monitorTimer.Dispose();
-                try { services.Frames.Stop(); } catch { }
+                // Stopping the capture waits for PresentMon's ETW session, so it does not run on
+                // the thread that is closing the window.
+                _ = Task.Run(() => { try { services.Frames.Stop(); } catch { } });
                 try { services.Machine.Stop(); } catch { }
                 try { latencyTimer.Stop(); services.Latency.Stop(); } catch { }
                 AppLog.Current.Info("closed without restoring: another copy is putting the machine back");
@@ -164,20 +168,28 @@ public sealed partial class MainForm : Form
             }
             TrayHost.Shutdown();
             profileTimer.Stop(); profileTimer.Dispose();
+            profileWatch?.Stop(); profileWatch?.Dispose();
             OverlayHost.Shutdown();
             liveTimer.Stop(); motionTimer.Stop(); uiTimer.Stop(); monitorTimer.Stop();
             liveTimer.Dispose(); motionTimer.Dispose(); uiTimer.Dispose(); monitorTimer.Dispose();
-            try { services.Frames.Stop(); } catch { }
             try { services.Machine.Stop(); } catch { }
             try { latencyTimer.Stop(); services.Latency.Stop(); } catch { }
             // Putting everything back runs powercfg, sc.exe and bcdedit, so it takes seconds. It
             // runs off the UI thread and the close waits a bounded time for it: closing during a
-            // session start must not freeze the window until the start finishes. If it is still
-            // going after that, the journal on disk is what undoes it on the next launch, and the
-            // log says so instead of the exit looking clean.
-            var restore = Task.Run(() => services.Performance.Restore());
-            if (!restore.Wait(TimeSpan.FromSeconds(20)))
-                AppLog.Current.Warn("on exit, the restore is still running after 20 seconds; whatever is left stays in the journal for the next launch");
+            // session start must not freeze the window until the start finishes. The wait used to
+            // be twenty seconds, which on a slow machine read as the app hanging on close; five is
+            // enough for a restore that is already under way. If it is still going after that, the
+            // journal on disk is what undoes it on the next launch, and the log says so instead of
+            // the exit looking clean.
+            var restore = Task.Run(() =>
+            {
+                // Stopping the capture waits for PresentMon's ETW session to be cleaned up, which
+                // takes seconds; it belongs with the restore, not in the middle of the close.
+                try { services.Frames.Stop(); } catch { }
+                return services.Performance.Restore();
+            });
+            if (!restore.Wait(TimeSpan.FromSeconds(5)))
+                AppLog.Current.Warn("on exit, the restore is still running after 5 seconds; whatever is left stays in the journal for the next launch");
             else if (restore.Result > 0)
                 AppLog.Current.Warn($"on exit, {restore.Result} settings could not be put back and stay in the journal");
         };

@@ -20,6 +20,18 @@ public static class AuthenticodeVerifier
 
     private static readonly IntPtr InvalidHandleValue = new(-1);
 
+    /// <summary>
+    /// The last answer, with the file's size and write time. WinVerifyTrust walks the signature
+    /// chain and hashes the whole file, which takes a second or two and is repeated every time a
+    /// capture is started; the answer can only change when the file itself does.
+    /// </summary>
+    private static readonly object cacheGate = new();
+    private static string? cachedPath;
+    private static long cachedSize;
+    private static DateTime cachedWrite;
+    private static bool cachedTrusted;
+    private static string cachedStatus = string.Empty;
+
     public static bool IsTrusted(string filePath, out string status)
     {
         status = string.Empty;
@@ -28,6 +40,45 @@ public static class AuthenticodeVerifier
             status = "missing";
             return false;
         }
+
+        long size = 0;
+        var write = DateTime.MinValue;
+        try
+        {
+            var info = new FileInfo(filePath);
+            size = info.Length;
+            write = info.LastWriteTimeUtc;
+        }
+        catch { }
+
+        lock (cacheGate)
+        {
+            if (cachedPath is not null
+                && string.Equals(cachedPath, filePath, StringComparison.OrdinalIgnoreCase)
+                && cachedSize == size
+                && cachedWrite == write)
+            {
+                status = cachedStatus;
+                return cachedTrusted;
+            }
+        }
+
+        var trusted = Verify(filePath, out var detail);
+        lock (cacheGate)
+        {
+            cachedPath = filePath;
+            cachedSize = size;
+            cachedWrite = write;
+            cachedTrusted = trusted;
+            cachedStatus = detail;
+        }
+        status = detail;
+        return trusted;
+    }
+
+    private static bool Verify(string filePath, out string status)
+    {
+        status = string.Empty;
 
         var fileInfo = new WinTrustFileInfo
         {

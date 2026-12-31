@@ -14,6 +14,13 @@ public sealed partial class MainForm
     private Action? profileStateRefresh;
     private bool refreshingProfiles;
 
+    /// <summary>The last answer from the background process pass, so a redraw never asks Windows anything.</summary>
+    private readonly Dictionary<string, bool> runningProfiles = new(StringComparer.Ordinal);
+    private bool checkingRunningProfiles;
+    private bool readingStartupState;
+    private DateTime startupStateReadAt = DateTime.MinValue;
+    private System.Windows.Forms.Timer? profileWatch;
+
     private void BuildProfiles(FlowLayoutPanel body)
     {
         var games = Card(S.ProfilesCardTitle);
@@ -98,8 +105,9 @@ public sealed partial class MainForm
         body.Controls.Add(BuildOverlayCard());
         body.Controls.Add(BuildBackgroundCard());
 
-        profileStateRefresh = RefreshProfilesPage;
-        RefreshProfilesPage();
+        profileStateRefresh = ShowProfilesPage;
+        ShowProfilesPage();
+        StartProfileWatch();
     }
 
     private TableLayoutPanel BuildOverlayCard()
@@ -232,7 +240,7 @@ public sealed partial class MainForm
             {
                 Error(Loc.Format(S.BackgroundRegisterFailed, error ?? string.Empty));
                 refreshingProfiles = true;
-                try { if (startWithWindowsBox is not null) startWithWindowsBox.Checked = services.Startup.IsRegistered; }
+                try { if (startWithWindowsBox is not null) startWithWindowsBox.Checked = services.Startup.KnownRegistered ?? false; }
                 finally { refreshingProfiles = false; }
             }
             else SetStatus(wanted ? S.BackgroundRegistered : S.BackgroundNotRegistered);
@@ -240,6 +248,9 @@ public sealed partial class MainForm
         catch (Exception ex) { Error(ex.Message); }
         finally { if (startWithWindowsBox is { IsDisposed: false }) startWithWindowsBox.Enabled = true; }
         RefreshProfilesPage();
+        // Register and Unregister threw the cached answer away, so it is asked again on a task
+        // rather than here: schtasks on this thread is what froze the window on this checkbox.
+        RefreshStartupState(force: true);
     }
 
     /// <summary>Redraws the list and every state line on the page from what is actually true now.</summary>
@@ -256,7 +267,7 @@ public sealed partial class MainForm
                 profileList.Items.Clear();
                 foreach (var profile in services.Profiles.Profiles)
                 {
-                    var running = services.Profiles.IsRunning(profile);
+                    var running = runningProfiles.TryGetValue(profile.Id, out var knownRunning) && knownRunning;
                     var item = new ListViewItem(profile.Name) { Tag = profile };
                     item.SubItems.Add(string.IsNullOrWhiteSpace(profile.ExecutablePath) ? profile.MatchName : profile.ExecutablePath);
                     item.SubItems.Add(profile.AutoApply ? S.ProfileOn : S.ProfileOff);
@@ -317,17 +328,97 @@ public sealed partial class MainForm
                 if (backgroundStateLabel is not null)
                     backgroundStateLabel.Text = known ? S.BackgroundRegistered : S.BackgroundNotRegistered;
             }
-            _ = Task.Run(() =>
-            {
-                try
-                {
-                    var fresh = services.Startup.RefreshNow();
-                    if (fresh != registered && !IsDisposed) BeginInvoke((Action)RefreshProfilesPage);
-                }
-                catch { }
-            });
         }
         finally { refreshingProfiles = false; }
+    }
+
+    /// <summary>
+    /// Everything the page shows, from what is already known, so a click redraws and returns.
+    /// The two things that have to ask Windows - which saved games are running, and whether the
+    /// start-with-Windows task exists - run on their own tasks and call back when they have an
+    /// answer.
+    /// </summary>
+    private void ShowProfilesPage()
+    {
+        RefreshProfilesPage();
+        RefreshRunningState();
+        RefreshStartupState(force: false);
+    }
+
+    /// <summary>Keeps the running column honest while the page is open, without polling from a click.</summary>
+    private void StartProfileWatch()
+    {
+        if (profileWatch is not null) return;
+        profileWatch = new System.Windows.Forms.Timer { Interval = 5000 };
+        profileWatch.Tick += (_, _) =>
+        {
+            if (IsDisposed || currentPage != "profiles") return;
+            RefreshRunningState();
+        };
+        profileWatch.Start();
+    }
+
+    /// <summary>
+    /// One pass over the process list, on a task, and the list is redrawn from the answer. Asking
+    /// per row opened every process once per saved game on the thread that draws the window.
+    /// </summary>
+    private void RefreshRunningState()
+    {
+        if (checkingRunningProfiles || IsDisposed) return;
+        checkingRunningProfiles = true;
+        _ = Task.Run(() =>
+        {
+            IReadOnlyDictionary<string, bool> states;
+            try { states = services.Profiles.RunningStates(); }
+            catch { states = new Dictionary<string, bool>(); }
+            try
+            {
+                BeginInvoke((Action)(() =>
+                {
+                    runningProfiles.Clear();
+                    foreach (var pair in states) runningProfiles[pair.Key] = pair.Value;
+                    checkingRunningProfiles = false;
+                    RefreshProfilesPage();
+                }));
+            }
+            catch { checkingRunningProfiles = false; }
+        });
+    }
+
+    /// <summary>
+    /// Asks Windows whether the start-with-Windows task exists, on a task and at most once every
+    /// half minute. It used to be asked on every redraw of this page, so every click here started
+    /// Task Scheduler, and the answer that came back redrew the page and asked again.
+    /// </summary>
+    private void RefreshStartupState(bool force)
+    {
+        if (readingStartupState || IsDisposed) return;
+        if (!force && DateTime.UtcNow - startupStateReadAt < TimeSpan.FromSeconds(30)) return;
+        readingStartupState = true;
+        _ = Task.Run(() =>
+        {
+            bool registered;
+            try { registered = services.Startup.RefreshNow(); }
+            catch { registered = services.Startup.KnownRegistered ?? false; }
+            try
+            {
+                BeginInvoke((Action)(() =>
+                {
+                    readingStartupState = false;
+                    startupStateReadAt = DateTime.UtcNow;
+                    if (refreshingProfiles) return;
+                    refreshingProfiles = true;
+                    try
+                    {
+                        if (startWithWindowsBox is { IsDisposed: false }) startWithWindowsBox.Checked = registered;
+                        if (backgroundStateLabel is { IsDisposed: false })
+                            backgroundStateLabel.Text = registered ? S.BackgroundRegistered : S.BackgroundNotRegistered;
+                    }
+                    finally { refreshingProfiles = false; }
+                }));
+            }
+            catch { readingStartupState = false; }
+        });
     }
 
     private GameProfile? SelectedProfile()
@@ -389,6 +480,7 @@ public sealed partial class MainForm
         services.Profiles.Remove(profile.Id);
         SetStatus(Loc.Format(S.ProfileRemovedMessage, profile.Name));
         RefreshProfilesPage();
+        RefreshRunningState();
     }
 
     private void AddRunningGame()
@@ -397,6 +489,7 @@ public sealed partial class MainForm
         var profile = services.Profiles.Add(app);
         SetStatus(Loc.Format(S.ProfileSaved, profile.Name));
         RefreshProfilesPage();
+        RefreshRunningState();
     }
 
     /// <summary>The picker: the same visible user apps the performance session offers, read off the UI thread.</summary>
@@ -428,7 +521,8 @@ public sealed partial class MainForm
         };
         list.Columns.Add(S.ProfileColumnGame, 220);
         list.Columns.Add(S.Path, 400);
-        var hint = new Label { Text = S.NoRunningAppsFound, Bounds = new Rectangle(18, 388, 460, 50), ForeColor = SecondaryText, AutoSize = false };
+        // Says what it is doing until the list arrives, instead of claiming there is nothing to pick.
+        var hint = new Label { Text = S.ReadingRunningApps, Bounds = new Rectangle(18, 388, 460, 50), ForeColor = SecondaryText, AutoSize = false };
         var ok = new Button { Text = S.Save, DialogResult = DialogResult.OK, Bounds = new Rectangle(470, 400, 90, 40), FlatStyle = FlatStyle.Flat, BackColor = accent, ForeColor = Color.White, Font = new Font("Segoe UI", 10, FontStyle.Bold), Enabled = false };
         var cancel = new Button { Text = S.Cancel, DialogResult = DialogResult.Cancel, Bounds = new Rectangle(572, 400, 90, 40), FlatStyle = FlatStyle.Flat, BackColor = Dark ? Color.FromArgb(38, 52, 73) : Color.FromArgb(234, 240, 248), ForeColor = MainText };
         ok.FlatAppearance.BorderSize = 0;

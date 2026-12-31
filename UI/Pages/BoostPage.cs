@@ -47,31 +47,58 @@ public sealed partial class MainForm
         for (var core = 2; core < Environment.ProcessorCount; core++) corePicker.Items.Add(Loc.Format(S.Cores, core));
         corePicker.SelectedIndex = 0;
         var coreState = new Label { AutoSize = true, ForeColor = SecondaryText, Font = new Font("Segoe UI", 10), Margin = new Padding(0, 6, 0, 6) };
-        var currentLimit = services.Performance.CurrentCoreLimit();
-        coreState.Text = currentLimit is int limited
-            ? Loc.Format(S.WindowsIsCurrentlyLimitedToOf, limited, Environment.ProcessorCount)
-            : Loc.Format(S.WindowsIsUsingAllCoresRight, Environment.ProcessorCount);
-        if (currentLimit is int preset)
-        {
-            var index = preset - 1;
-            if (index >= 0 && index < corePicker.Items.Count) corePicker.SelectedIndex = index;
-        }
         var coreRow = ButtonRow();
-        var coreApply = Action(S.ApplyCoreSetting, () =>
+        Button coreApply = null!;
+        coreApply = Action(S.ApplyCoreSetting, async () =>
         {
+            // bcdedit writes the boot store and takes about a second on most machines. On this
+            // thread that was a frozen window on the button he had just pressed.
+            coreApply.Enabled = false;
+            corePicker.Enabled = false;
+            SetStatus(S.ApplyingChanges);
             try
             {
                 int? wanted = corePicker.SelectedIndex <= 0 ? null : corePicker.SelectedIndex + 1;
-                services.Performance.SetCoreLimit(wanted);
+                await Task.Run(() => services.Performance.SetCoreLimit(wanted));
                 coreState.Text = wanted is int selected
                     ? Loc.Format(S.WindowsWillUseOfCoresAfter, selected, Environment.ProcessorCount)
                     : Loc.Format(S.WindowsWillGoBackToAll, Environment.ProcessorCount);
                 MessageBox.Show(S.SavedRestartWindowsForTheChange, "GameLagDoctor", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex) { Error(S.CouldNotChangeTheCoreSetting + ex.Message); }
+            finally
+            {
+                if (!coreApply.IsDisposed) coreApply.Enabled = true;
+                if (!corePicker.IsDisposed) corePicker.Enabled = true;
+                SetStatus(string.Empty);
+            }
         });
         coreRow.Controls.Add(coreApply);
         coreRow.Controls.Add(corePicker);
+        // Reading the boot entry means bcdedit /enum, which is a second of work and was done here
+        // on the UI thread while the page was being built. The line fills in when the answer comes.
+        _ = Task.Run(() =>
+        {
+            int? limit = null;
+            try { limit = services.Performance.CurrentCoreLimit(); } catch { }
+            try
+            {
+                BeginInvoke((Action)(() =>
+                {
+                    if (coreState.IsDisposed || corePicker.IsDisposed) return;
+                    coreState.Text = limit is int limited
+                        ? Loc.Format(S.WindowsIsCurrentlyLimitedToOf, limited, Environment.ProcessorCount)
+                        : Loc.Format(S.WindowsIsUsingAllCoresRight, Environment.ProcessorCount);
+                    if (limit is int preset)
+                    {
+                        var index = preset - 1;
+                        if (index >= 0 && index < corePicker.Items.Count && corePicker.SelectedIndex != index)
+                            corePicker.SelectedIndex = index;
+                    }
+                }));
+            }
+            catch { }
+        });
         var stayReady = new CheckBox
         {
             Text = S.KeepEveryCoreReadyWhileI,
@@ -82,15 +109,35 @@ public sealed partial class MainForm
             // Driven by the journal, so a restart shows what is actually applied rather than a flag.
             Checked = services.Journal.HasAny(GameLagDoctor.Core.Journal.ChangeKind.ProcessorSetting)
         };
-        stayReady.CheckedChanged += (_, _) =>
+        stayReady.CheckedChanged += async (_, _) =>
         {
+            // Three powercfg writes and a journal write: on this thread they froze the window on
+            // the checkbox, and on a slow machine they stall everything for a moment.
+            if (restoringStayReady) return;
+            stayReady.Enabled = false;
+            SetStatus(S.ApplyingChanges);
             try
             {
-                if (stayReady.Checked) services.Performance.ApplyCpuScheduling();
-                else services.Performance.RestoreCpuSchedulingNow();
-                SetStatus(stayReady.Checked ? S.CoresAreKeptReadyStopRestores : S.CoreParkingReturnedToTheWindows);
+                var wanted = stayReady.Checked;
+                await Task.Run(() =>
+                {
+                    if (wanted) services.Performance.ApplyCpuScheduling();
+                    else services.Performance.RestoreCpuSchedulingNow();
+                });
+                SetStatus(wanted ? S.CoresAreKeptReadyStopRestores : S.CoreParkingReturnedToTheWindows);
             }
-            catch (Exception ex) { Error(ex.Message); }
+            catch (Exception ex)
+            {
+                restoringStayReady = true;
+                try { if (!stayReady.IsDisposed) stayReady.Checked = !stayReady.Checked; }
+                finally { restoringStayReady = false; }
+                Error(ex.Message);
+            }
+            finally
+            {
+                if (!stayReady.IsDisposed) stayReady.Enabled = true;
+                SetStatus(string.Empty);
+            }
         };
         AddContent(cores, coreRow);
         AddContent(cores, stayReady);
@@ -353,17 +400,34 @@ public sealed partial class MainForm
         RefreshPausedLabel();
     }
 
+    private bool restoringStayReady;
+
     private void PauseSelectedCompetition()
     {
         if (competitionList is null) return;
+        _ = PauseSelectedCompetitionAsync();
+    }
+
+    /// <summary>
+    /// Pausing writes the journal and starts a PowerShell child process per service, so it runs on
+    /// a task; on the UI thread it froze the window on the button.
+    /// </summary>
+    private async Task PauseSelectedCompetitionAsync()
+    {
+        if (competitionList is null) return;
+        var rows = competitionList.CheckedItems.Cast<ListViewItem>().ToList();
+        var items = rows.Select(row => row.Tag as LoadItem).Where(item => item is not null).Cast<LoadItem>().ToList();
+        if (items.Count == 0) return;
+        foreach (var row in rows) row.Checked = false;
+        SetStatus(S.ApplyingChanges);
         var messages = new List<string>();
-        foreach (ListViewItem row in competitionList.CheckedItems)
+        foreach (var item in items)
         {
-            if (row.Tag is not LoadItem item) continue;
-            messages.Add(services.Background.Pause(item).Render());
-            row.Checked = false;
+            try { messages.Add(await Task.Run(() => services.Background.Pause(item).Render())); }
+            catch (Exception ex) { messages.Add(ex.Message); }
         }
         if (messages.Count > 0) SetStatus(string.Join(" ", messages));
+        else SetStatus(string.Empty);
         RefreshPausedLabel();
     }
 

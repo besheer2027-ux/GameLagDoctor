@@ -45,6 +45,18 @@ internal sealed class FrametimeChart : Control
 
     public void SetSamples(IReadOnlyList<FramePoint> values)
     {
+        // The chart is redrawn by its own easing while frames arrive; a pass that carries the
+        // same window of frames must not invalidate it again, or the page repaints several times
+        // a second for nothing.
+        if (values.Count == samples.Count)
+        {
+            var same = true;
+            for (var index = 0; index < values.Count; index++)
+            {
+                if (values[index] != samples[index]) { same = false; break; }
+            }
+            if (same) return;
+        }
         samples.Clear();
         samples.AddRange(values);
         Invalidate();
