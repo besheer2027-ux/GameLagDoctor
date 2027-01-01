@@ -79,7 +79,7 @@ Use `win-x86` instead of `win-x64` for a 32-bit build. To create both architectu
 - Diagnostics use Windows information and tools on the local PC. Microsoft Defender scans are started through Windows Security.
 - The app asks Windows for administrator permission at launch, because the diagnostics and repair checks need it.
 - Performance settings are temporary and are designed to restore their previous values. Keep the app open while a performance session is active.
-- A public source repository has **no reuse license** until its owner adds one. See [Choose a License](https://choosealicense.com/) before redistributing or accepting outside contributions.
+- Released under the MIT license. See [LICENSE](LICENSE).
 
 ## Contact button
 
@@ -102,7 +102,7 @@ Issues and pull requests are welcome. Please include Windows version, app versio
 
 ## License
 
-No license has been selected yet. Until a license is added, the public availability of this repository does not grant permission to reuse, modify, or redistribute the code.
+MIT. See [LICENSE](LICENSE) for the full text.
 
 ---
 
@@ -159,7 +159,7 @@ cd GameLagDoctor
 - الفحوصات بتستخدم بيانات وأدوات ويندوز على نفس الجهاز. فحص الفيروسات بيتم عن طريق Microsoft Defender.
 - البرنامج بيطلب صلاحية مسؤول من ويندوز وقت التشغيل، لأن الفحوصات وإصلاح الملفات محتاجينها.
 - إعدادات الأداء مؤقتة، وسيب البرنامج مفتوح طول الجلسة عشان يقدر يرجع الإعدادات القديمة.
-- المستودع متاح للعامة، لكن لسه مفيش ترخيص لإعادة استخدام الكود أو تعديله أو إعادة توزيعه.
+- المستودع متاح للعامة تحت ترخيص MIT. شوف ملف [LICENSE](LICENSE) للنص الكامل.
 
 ### زر واتساب
 
