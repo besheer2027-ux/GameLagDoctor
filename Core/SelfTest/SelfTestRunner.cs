@@ -165,7 +165,20 @@ public sealed class SelfTestRunner
             new VersionCase(22631, 0, "Windows 10 Pro", "Professional", null, null, 1, "Windows 11 Pro", "23H2"),
             new VersionCase(22621, 0, "Windows 10 Pro", null, null, null, 1, "Windows 11 Pro", "22H2"),
             new VersionCase(20348, 0, "Windows Server 2022 Standard", "ServerStandard", null, null, 3, "Windows Server 2022 Standard", null),
-            new VersionCase(22000, 0, "Windows 10 Pro", "Professional", "", "", 1, "Windows 11 Pro", "21H2")
+            new VersionCase(22000, 0, "Windows 10 Pro", "Professional", "", "", 1, "Windows 11 Pro", "21H2"),
+            // Older Windows names itself, and the edition word is Windows' own: 7 says Professional.
+            new VersionCase(7601, 0, "Windows 7 Ultimate", null, null, null, 1, "Windows 7 Ultimate", null),
+            new VersionCase(7601, 0, null, null, null, null, 1, "Windows 7", null),
+            new VersionCase(9200, 0, null, null, null, null, 1, "Windows 8", null),
+            new VersionCase(9600, 0, "Windows 8.1 Pro", null, null, null, 1, "Windows 8.1 Pro", null),
+            // A server with no readable name is named from its build, and keeps the Server name.
+            new VersionCase(14393, 0, "Windows Server 2016 Datacenter", null, null, null, 3, "Windows Server 2016 Datacenter", null),
+            new VersionCase(20348, 0, null, null, null, null, 3, "Windows Server 2022", null),
+            new VersionCase(25398, 0, null, null, null, null, 3, "Windows Server, version 23H2", null),
+            new VersionCase(26100, 34034, "Windows Server 2025 Datacenter", null, null, null, 3, "Windows Server 2025 Datacenter", null),
+            // A build above everything Microsoft has shipped: no family is claimed.
+            new VersionCase(30000, 0, null, null, null, null, 1, "Windows", null),
+            new VersionCase(29000, 0, "Windows 12 Pro", null, null, null, 1, "Windows 12 Pro", null)
         };
 
         var failures = new List<string>();
@@ -179,7 +192,7 @@ public sealed class SelfTestRunner
         }
 
         return failures.Count == 0
-            ? (true, cases.Length + " cases, including Windows 11 named from build 22631 while ProductName says Windows 10")
+            ? (true, cases.Length + " cases: Windows 11 named from build 22631 while ProductName says Windows 10, Windows 7, 8 and 8.1 by their own names, servers by their own names, and an unknown build named nothing")
             : (false, string.Join("; ", failures));
     }
 

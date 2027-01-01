@@ -14,7 +14,8 @@ namespace GameLagDoctor.Infrastructure;
 /// the Windows versions it supports.
 ///
 /// So the build number comes from RtlGetVersion, which the shim never touches; the family comes from
-/// that build number (22000 and up is Windows 11); the edition and the release name come from the
+/// that build number (7, 8, 8.1, 10 and 11 each own a range, and a build above the newest one
+/// Microsoft has shipped is left unnamed); the edition and the release name come from the
 /// values Windows itself records, read in the 64-bit registry view so a 32-bit build of this app is
 /// not redirected to a stale copy. When a name cannot be established it is left out rather than
 /// filled in with something plausible.
@@ -35,6 +36,12 @@ public sealed record WindowsVersionInfo(
     public const int FirstWindows11Build = 22000;
 
     private const int FirstWindows10Build = 10240;
+
+    /// <summary>
+    /// 28000 is Windows 11, version 26H1 - the newest client build Microsoft has shipped. Nothing above
+    /// it is named: see <see cref="FamilyFor"/>.
+    /// </summary>
+    private const int HighestKnownWindows11Build = 28000;
 
     public static readonly WindowsVersionInfo Unknown = new(0, 0, 0, 0, "Windows", null, null, "Windows", null, false);
 
@@ -114,19 +121,36 @@ public sealed record WindowsVersionInfo(
 
         // A server calls itself "Windows Server 2025 Datacenter", not "Windows 11 Datacenter", and
         // there is no family-plus-edition name for it. Its own name is the truthful one; when even that
-        // cannot be read, "Windows Server" is a family and not a version claim, so it is safe to say.
+        // cannot be read, the build number names the release, and failing that "Windows Server" is a
+        // family and not a version claim, so it is safe to say.
         if (productType != NativeMethods.WorkstationProductType)
         {
-            var serverName = name ?? "Windows Server";
-            return new WindowsVersionInfo(major, minor, build, updateBuildRevision, serverName, null, release, serverName, name, true);
+            // No release name on top of that: the server name already carries its release, and the
+            // annual-channel servers carry the version in the name itself ("Windows Server, version
+            // 23H2"). Adding the client release ("24H2") to "Windows Server 2025" would be a label
+            // Windows does not use anywhere.
+            var serverName = name ?? ServerBuilds.GetValueOrDefault(build) ?? "Windows Server";
+            return new WindowsVersionInfo(major, minor, build, updateBuildRevision, serverName, null, null, serverName, name, true);
         }
 
         var family = FamilyFor(build);
 
-        // A build older than Windows 10 has no name of ours to build from either; Windows' own string
-        // is used instead of a family name with an edition that would not match it.
-        if (build < FirstWindows10Build && name is not null)
-            return new WindowsVersionInfo(major, minor, build, updateBuildRevision, family, null, release, name, name, false);
+        // A build this code has no name for. Windows' own string is used when it can be read; when it
+        // cannot, the name stays "Windows" and the report prints the build number, rather than a name
+        // that would be a guess.
+        if (family is null)
+        {
+            var unnamed = name ?? "Windows";
+            return new WindowsVersionInfo(major, minor, build, updateBuildRevision, unnamed, null, release, unnamed, name, false);
+        }
+
+        // Windows 7, 8, 8.1 and Vista name themselves, and the edition word differs between them
+        // ("Windows 7 Professional" is not "Windows 7 Pro"), so Windows' own string is kept whole.
+        if (build < FirstWindows10Build)
+        {
+            var older = name ?? family;
+            return new WindowsVersionInfo(major, minor, build, updateBuildRevision, family, null, release, older, name, false);
+        }
 
         var edition = EditionFor(editionId, name);
         var display = string.IsNullOrEmpty(edition) ? family : family + " " + edition;
@@ -154,14 +178,24 @@ public sealed record WindowsVersionInfo(
         return (reported.Major, reported.Minor, reported.Build, NativeMethods.WorkstationProductType);
     }
 
-    private static string FamilyFor(int build) => build switch
+    /// <summary>
+    /// The family a build belongs to, or null when this code has no name for it.
+    ///
+    /// The ranges are Microsoft's: every client build from 10240 to 21999 is Windows 10, and every
+    /// build from 22000 to the newest one Microsoft has shipped (28000, Windows 11 26H1) is Windows 11.
+    /// A build above the newest known one is deliberately left unnamed. The day Microsoft ships the
+    /// next Windows it will carry a build number up there, and calling it Windows 11 because it is
+    /// "22000 and up" would be the same class of mistake this class exists to stop.
+    /// </summary>
+    private static string? FamilyFor(int build) => build switch
     {
-        >= FirstWindows11Build => "Windows 11",
-        >= FirstWindows10Build => "Windows 10",
-        >= 9600 => "Windows 8.1",
-        >= 9200 => "Windows 8",
-        >= 7600 => "Windows 7",
-        _ => "Windows"
+        >= FirstWindows11Build and <= HighestKnownWindows11Build => "Windows 11",
+        >= FirstWindows10Build and < FirstWindows11Build => "Windows 10",
+        7600 or 7601 => "Windows 7",
+        9200 => "Windows 8",
+        9600 => "Windows 8.1",
+        >= 6000 and <= 6003 => "Windows Vista",
+        _ => null
     };
 
     private static string? EditionFor(string? editionId, string? productName)
@@ -222,6 +256,37 @@ public sealed record WindowsVersionInfo(
         (19042, "20H2"), (19043, "21H1"), (19044, "21H2"), (19045, "22H2"),
         (22000, "21H2"), (22621, "22H2"), (22631, "23H2"), (26100, "24H2"), (26200, "25H2"),
         (26300, "26H2"), (28000, "26H1")
+    };
+
+    /// <summary>
+    /// Server builds, used only when Windows' own ProductName cannot be read. A server keeps its own
+    /// name - "Windows Server 2022", never "Windows 10 21H2" - because it is a different product that
+    /// happens to share a build number with a client release. The annual-channel releases carry their
+    /// version in the name because they have no year: Windows Server 2019 and Windows Server, version
+    /// 1809 are both build 17763, and the LTSC name is the one Windows itself writes.
+    /// </summary>
+    private static readonly Dictionary<int, string> ServerBuilds = new()
+    {
+        [3790] = "Windows Server 2003",
+        [6000] = "Windows Server 2008",
+        [6001] = "Windows Server 2008",
+        [6002] = "Windows Server 2008",
+        [6003] = "Windows Server 2008",
+        [7600] = "Windows Server 2008 R2",
+        [7601] = "Windows Server 2008 R2",
+        [9200] = "Windows Server 2012",
+        [9600] = "Windows Server 2012 R2",
+        [14393] = "Windows Server 2016",
+        [16299] = "Windows Server, version 1709",
+        [17134] = "Windows Server, version 1803",
+        [17763] = "Windows Server 2019",
+        [18362] = "Windows Server, version 1903",
+        [18363] = "Windows Server, version 1909",
+        [19041] = "Windows Server, version 2004",
+        [19042] = "Windows Server, version 20H2",
+        [20348] = "Windows Server 2022",
+        [25398] = "Windows Server, version 23H2",
+        [26100] = "Windows Server 2025"
     };
 
     /// <summary>

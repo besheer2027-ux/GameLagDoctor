@@ -27,7 +27,7 @@ GameLagDoctor is a Windows desktop utility for checking hardware and system heal
 | Area | Included tools |
 | --- | --- |
 | **Live overview** | CPU and memory usage, Windows architecture, and quick links to the main tools. |
-| **Device details** | Hardware and Windows information exposed by the system: processor, motherboard, BIOS, memory, graphics, storage and network adapters, and the Windows version named the way Windows names it. On Windows 11 it says Windows 11, because the family comes from the build number (22000 and up) and not from the registry string that still reads "Windows 10" there. |
+| **Device details** | Hardware and Windows information exposed by the system: processor, motherboard, BIOS, memory, graphics, storage and network adapters, and the Windows version named the way Windows names it. The name is derived from the build number, not from the registry string that still reads "Windows 10" on Windows 11, and the table covers Windows 7, 8, 8.1, 10 (with its release), 11 and every Windows Server release, each keeping its own name. A build newer than anything known is printed by its number rather than given a name. |
 | **Diagnostics** | Disk space, high-resource processes, device status, startup entries, Windows SFC/DISM health checks, a timer-latency probe, and DPC counters. The scan reports findings; it does not delete or repair files on its own. |
 | **Live monitor** | Real frame rate from Intel's PresentMon: FPS, 1% and 0.1% lows, average and worst frametime, and a frametime chart scaled to your display's real refresh rate. It also names the limit it reads (GPU, CPU, or neither) and shows the numbers behind that reading. |
 | **Gaming performance** | A temporary Windows power-plan and process-priority session with an optional timer. Everything it changes is journalled and put back when you stop it, when the game closes, or when the app exits. A before-and-after measurement runs two one-minute windows on the same game and reports the honest difference, including none. |
@@ -51,7 +51,7 @@ GameLagDoctor is a Windows desktop utility for checking hardware and system heal
 
 **[Download the latest release](https://github.com/besheer2027-ux/GameLagDoctor/releases/latest)** - one ZIP, no GitHub account needed.
 
-1. Open the Releases page and download the ZIP for the newest version, for example `GameLagDoctor-1.9.3.zip`.
+1. Open the Releases page and download the ZIP for the newest version, for example `GameLagDoctor-1.9.4.zip`.
 2. Extract the ZIP to any folder you can write to, for example `C:\Users\<you>\GameLagDoctor`. It holds two folders: `App` with the program itself, ready to run on a PC with no .NET installed, and `Installer` with the script that builds the setup program.
 3. Run `App\GameLagDoctor.exe`. Windows asks for administrator permission, because the diagnostics need it. The app is not code-signed yet, so SmartScreen may warn you the first time; choose **More info** then **Run anyway**.
 
@@ -85,7 +85,7 @@ Artifacts are kept for 14 days. Releases are the permanent download.
 
 ## Build from source
 
-**Requirements:** Windows 10 or later, 64-bit or 32-bit, and the .NET 10 SDK with Windows Desktop support. Windows 11 is fully supported: the app names it correctly and the device report carries its release (23H2, 24H2 and so on) and build number.
+**Requirements:** Windows 10 or later, 64-bit or 32-bit, and the .NET 10 SDK with Windows Desktop support. Windows 11 is fully supported: the app names it correctly and the device report carries its release (23H2, 24H2 and so on) and build number. The report can name older Windows and the server releases too, but the app itself needs Windows 10 version 1607 or later, because that is the oldest client Windows .NET 10 is supported on.
 
 ```powershell
 git clone https://github.com/besheer2027-ux/GameLagDoctor.git
@@ -183,7 +183,7 @@ GameLagDoctor برنامج لويندوز بيساعدك تتابع استهلا
 ### المميزات
 
 - **متابعة مباشرة:** استخدام المعالج والرام ومعمارية ويندوز.
-- **معلومات الجهاز:** المعالج واللوحة الأم والبيوس والرام وكروت الشاشة والأقراص والشبكة، حسب البيانات المتاحة من ويندوز، وإصدار ويندوز باسمه الحقيقي. على ويندوز 11 بيقول ويندوز 11، لأن النوع بيتحدد من رقم البناء (22000 وطالع) مش من قيمة الريجستري اللي لسه مكتوب فيها "Windows 10".
+- **معلومات الجهاز:** المعالج واللوحة الأم والبيوس والرام وكروت الشاشة والأقراص والشبكة، حسب البيانات المتاحة من ويندوز، وإصدار ويندوز باسمه الحقيقي. الاسم بيتحدد من رقم البناء مش من قيمة الريجستري اللي لسه مكتوب فيها "Windows 10" على ويندوز 11، والجدول بيغطي ويندوز 7 و8 و8.1 و10 (بإصداره) و11 وكل إصدارات Windows Server، وكل واحد باسمه. وأي بناء أحدث من المعروف بيتكتب برقمه من غير اسم مخترع.
 - **فحص المشاكل:** مساحة الأقراص والبرامج الأكثر استهلاكًا وحالة الأجهزة وبرامج بدء التشغيل وفحص ملفات ويندوز بأدوات SFC وDISM، وكمان قياس تأخير المؤقت وعدّادات DPC. الفحص بيعرض النتائج ومش بيمسح أو يصلّح ملفات تلقائيًا.
 - **المراقبة المباشرة:** FPS حقيقي من أداة PresentMon بتاعة إنتل، مع أقل 1% وأقل 0.1% ومتوسط وأوحش زمن إطار، ورسم بياني بمقياس معدل تحديث شاشتك الحقيقي، وتحديد مصدر الحد (كرت الشاشة أو المعالج) بالأرقام اللي اتبنى عليها.
 - **أداء الألعاب:** جلسة مؤقتة لخطة الطاقة وأولوية البرنامج، مع مؤقت اختياري واسترجاع كل الإعدادات عند الإيقاف أو إغلاق اللعبة أو البرنامج. وفيه قياس قبل وبعد على نفس اللعبة، وبيقول الفرق الحقيقي حتى لو كان صفر.
@@ -207,7 +207,7 @@ GameLagDoctor برنامج لويندوز بيساعدك تتابع استهلا
 
 **[نزّل أحدث إصدار من هنا](https://github.com/besheer2027-ux/GameLagDoctor/releases/latest)** - ملف ZIP واحد، ومش محتاج حساب GitHub.
 
-1. افتح صفحة Releases ونزّل ملف الـ ZIP لأحدث نسخة، مثلًا `GameLagDoctor-1.9.3.zip`.
+1. افتح صفحة Releases ونزّل ملف الـ ZIP لأحدث نسخة، مثلًا `GameLagDoctor-1.9.4.zip`.
 2. فك الضغط في أي فولدر تقدر تكتب فيه، مثلًا `C:\Users\<اسمك>\GameLagDoctor`. جواه فولدرين: `App` فيه البرنامج جاهز يشتغل على أي جهاز من غير .NET، و`Installer` فيه السكريبت اللي بيبني ملف التثبيت.
 3. شغّل `App\GameLagDoctor.exe`. ويندوز هيطلب صلاحية مسؤول لأن الفحوصات محتاجاها. البرنامج لسه مش موقّع بشهادة، فممكن SmartScreen يحذّرك أول مرة؛ اختار **More info** وبعدها **Run anyway**.
 
@@ -227,7 +227,7 @@ GameLagDoctor برنامج لويندوز بيساعدك تتابع استهلا
 
 ### البناء من المصدر
 
-المطلوب Windows 10 أو أحدث (64 أو 32 بت) و.NET 10 SDK. ويندوز 11 مدعوم بالكامل: البرنامج بيسميه صح، وتقرير الجهاز فيه رقم الإصدار (23H2، 24H2، إلخ) ورقم البناء:
+المطلوب Windows 10 أو أحدث (64 أو 32 بت) و.NET 10 SDK. ويندوز 11 مدعوم بالكامل: البرنامج بيسميه صح، وتقرير الجهاز فيه رقم الإصدار (23H2، 24H2، إلخ) ورقم البناء. التقرير كمان بيعرف يسمّي ويندوز الأقدم وإصدارات السيرفر، لكن البرنامج نفسه محتاج Windows 10 إصدار 1607 أو أحدث، لأن ده أقدم ويندوز عميل مدعوم في .NET 10:
 
 ```powershell
 git clone https://github.com/besheer2027-ux/GameLagDoctor.git
